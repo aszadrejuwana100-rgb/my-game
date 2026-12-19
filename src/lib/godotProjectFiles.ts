@@ -23,7 +23,7 @@ env:
   GODOT_VERSION: "4.3"
   RELEASE_NAME: "stable"
   EXPORT_NAME: "Android"
-  APK_PATH: "build/android/100_doors_mystery.apk"
+  APK_PATH: "build/android/100-doors-escape.apk"
 
 jobs:
   export-android:
@@ -97,8 +97,8 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 100-doors-mystery-apk
-          path: build/android/100_doors_mystery.apk
+          name: 100-doors-escape-apk
+          path: build/android/100-doors-escape.apk
           if-no-files-found: error
 `,
   },
@@ -115,10 +115,10 @@ config_version=5
 
 [application]
 
-config/name="100 Doors Mystery"
+config/name="100-doors-escape"
 run/main_scene="res://ui/main_menu.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://icon.jpg"
 
 [audio]
 
@@ -166,7 +166,7 @@ custom_features=""
 export_filter="all_resources"
 include_filter=""
 exclude_filter=""
-export_path="build/android/100_doors_mystery.apk"
+export_path="build/android/100-doors-escape.apk"
 encryption_include_filters=""
 encryption_exclude_filters=""
 encrypt_pck=false
@@ -186,7 +186,7 @@ architectures/x86_64=false
 version/code=1
 version/name="1.0.0"
 package/unique_name="com.mystery100.doors"
-package/name="100 Doors Mystery"
+package/name="100-doors-escape"
 package/signed=true
 screen/immersive_mode=true
 screen/support_small=true

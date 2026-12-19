@@ -19,10 +19,15 @@ export default function App() {
             e.preventDefault();
             setTab('PLAY');
           }}
-          className="shrink-0 whitespace-nowrap text-base font-semibold tracking-wide text-[#f4ede2]"
+          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap text-base font-semibold tracking-wide text-[#f4ede2]"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          100 Doors Mystery
+          <img
+            src="/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg"
+            alt="100-doors-escape icon"
+            className="h-8 w-8 rounded-lg border border-[#d4a259]/40 object-cover"
+          />
+          <span>100-doors-escape</span>
         </a>
 
         <nav className="flex items-center gap-5 text-xs font-medium sm:gap-7 sm:text-sm" aria-label="Workspace views">

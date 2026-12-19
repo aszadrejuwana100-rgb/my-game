@@ -55,27 +55,36 @@ export function GodotProjectView() {
       for (const file of GODOT_PROJECT_FILES) {
         zip.file(file.path, file.content);
       }
+      try {
+        const iconRes = await fetch('/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg');
+        if (iconRes.ok) {
+          const iconBlob = await iconRes.blob();
+          zip.file('icon.jpg', iconBlob);
+        }
+      } catch {
+        // fallback icon.svg remains included
+      }
       zip.file(
         'README.md',
-        `# 100 Doors Mystery (Godot 4.3 Android)
+        `# 100-doors-escape (Godot 4.3 Android)
 
-Complete audited Godot 4.3 mobile portrait project (1080x1920, Mobile renderer) ready for GitHub Actions APK export.
+Complete audited Godot 4.3 mobile portrait project (1080x1920, Mobile renderer) with custom game icon (\`icon.jpg\`), ready for GitHub Actions APK export.
 
 ## Quick Start (GitHub Actions APK Build)
 1. Push all files (including \`.github/workflows/build_android_apk.yml\`) to a GitHub repository.
 2. Replace \`OWNER_GMAIL\` and \`OWNER_UPDATE_KEY\` in \`autoload/auth_owner_manager.gd\`.
 3. Open the **Actions** tab → **Build Android APK (Godot 4.3)** → **Run workflow**.
-4. Download the generated **100-doors-mystery-apk** artifact.
+4. Download the generated **100-doors-escape-apk** artifact.
 `,
       );
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = '100_doors_mystery_godot4_github_ready.zip';
+      a.download = '100-doors-escape-godot4-github-ready.zip';
       a.click();
       URL.revokeObjectURL(url);
-      setZipMessage('Downloaded 100_doors_mystery_godot4_github_ready.zip');
+      setZipMessage('Downloaded 100-doors-escape-godot4-github-ready.zip');
     } catch {
       setZipMessage('Could not package zip archive. Try downloading individual files.');
     } finally {

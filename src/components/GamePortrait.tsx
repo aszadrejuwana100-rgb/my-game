@@ -169,19 +169,19 @@ export function GamePortrait({ muted }: { muted: boolean }) {
 
               {/* Hero Title Lockup */}
               <div className="flex flex-col items-center text-center">
-                <svg viewBox="0 0 64 64" className="mb-3 h-12 w-12 text-[#d4a259]" fill="none" aria-hidden="true">
-                  <path d="M18 54V28C18 18.6 24.3 11 32 11C39.7 11 46 18.6 46 28V54H18Z" stroke="currentColor" strokeWidth="2.4" />
-                  <circle cx="32" cy="30" r="4" stroke="currentColor" strokeWidth="2.2" />
-                  <path d="M30 33L28 42H36L34 33" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                </svg>
+                <img
+                  src="/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg"
+                  alt="100-doors-escape game icon"
+                  className="mb-3.5 h-28 w-28 rounded-2xl border border-[#d4a259]/50 object-cover shadow-[0_14px_36px_rgba(0,0,0,0.75)]"
+                />
                 <p className="text-[11px] font-medium tracking-[0.22em] text-[#d4a259] uppercase">
                   100% Offline Escape Puzzle
                 </p>
                 <h1
-                  className="mt-1 text-balance text-[30px] leading-tight font-semibold tracking-wider text-[#f7f0e2]"
+                  className="mt-1 text-balance text-[27px] leading-tight font-semibold tracking-wide text-[#f7f0e2]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  100 Doors Mystery
+                  100-doors-escape
                 </h1>
                 <p className="mt-2 text-xs text-[#b8afa0] tabular-nums">
                   {completedCount} of 5 playable chapter doors escaped · {save.difficulty}
