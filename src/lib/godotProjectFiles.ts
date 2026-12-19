@@ -45,12 +45,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android Build-Tools & Platform
+      - name: Configure preinstalled Android SDK (Platform 34 & Build-Tools)
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=\$SDK_ROOT" >> "\$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=\$SDK_ROOT" >> "\$GITHUB_ENV"
+          yes | "\$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="\$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "\$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="\$SDK_ROOT" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Generate CI Debug Keystore
         run: |
