@@ -1,0 +1,6 @@
+{
+  "name": "100 Doors Mystery",
+  "description": "An atmospheric portrait escape-room game preview and audited Godot 4.3 Android APK export studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
