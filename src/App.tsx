@@ -1,87 +1,170 @@
-import React, { useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { AuthGate } from './components/AuthGate';
+import { CinematicLoader } from './components/CinematicLoader';
 import { GamePortrait } from './components/GamePortrait';
-import { ApkChecklistView, GodotProjectView } from './components/GodotStudioView';
+import { OwnerDashboard } from './components/OwnerDashboard';
+import { OwnerVaultModal } from './components/OwnerVaultModal';
+import {
+  getActiveSessionEmail,
+  isAuthorizedOwnerEmail,
+  loadUserProgress,
+  OWNER_EMAIL,
+  setActiveSessionEmail,
+} from './lib/storage';
 
-type AppTab = 'PLAY' | 'FILES' | 'AUDIT';
+type AppStage = 'LOADING' | 'AUTH' | 'GAME' | 'OWNER';
 
 export default function App() {
-  const [tab, setTab] = useState<AppTab>('PLAY');
+  const [stage, setStage] = useState<AppStage>('LOADING');
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
+  // Strict Owner Mode state (never auto-enabled on fresh launch)
+  const [ownerVerified, setOwnerVerified] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultPrefill, setVaultPrefill] = useState('');
+  const [unlimitedHints, setUnlimitedHints] = useState(false);
+  const [instantSolveEnabled, setInstantSolveEnabled] = useState(false);
+  const [playerPreview, setPlayerPreview] = useState(false);
+  const [forcedDoorId, setForcedDoorId] = useState<number | null>(null);
+  const [saveRefreshToken, setSaveRefreshToken] = useState(0);
+
+  const handleLoaderComplete = useCallback((sessionEmail: string | null) => {
+    if (sessionEmail) {
+      setUserEmail(sessionEmail);
+      setStage('GAME');
+    } else {
+      setUserEmail(null);
+      setStage('AUTH');
+    }
+  }, []);
+
+  const handleAuthSuccess = (email: string) => {
+    setUserEmail(email);
+    setPlayerPreview(false);
+    setStage('GAME');
+  };
+
+  const handleLogout = () => {
+    setActiveSessionEmail(null);
+    setUserEmail(null);
+    setOwnerVerified(false);
+    setUnlimitedHints(false);
+    setInstantSolveEnabled(false);
+    setPlayerPreview(false);
+    setForcedDoorId(null);
+    setStage('AUTH');
+  };
+
+  const handleTriggerOwnerVault = (prefillEmail = '') => {
+    setVaultPrefill(prefillEmail);
+    setVaultOpen(true);
+  };
+
+  const handleOwnerVerified = () => {
+    setVaultOpen(false);
+    setOwnerVerified(true);
+    setPlayerPreview(false);
+    setStage('OWNER');
+  };
+
+  const handleLockOwnerMode = () => {
+    setOwnerVerified(false);
+    setUnlimitedHints(false);
+    setInstantSolveEnabled(false);
+    setPlayerPreview(false);
+    const activeSession = getActiveSessionEmail();
+    if (activeSession) {
+      setUserEmail(activeSession);
+      setStage('GAME');
+    } else {
+      setUserEmail(null);
+      setStage('AUTH');
+    }
+  };
+
+  const currentUnlockedLevel = userEmail ? loadUserProgress(userEmail).unlocked_level : 1;
+  const canViewOwnerDashboard = ownerVerified && stage === 'OWNER';
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#0b0a0d] text-[#ece6db]">
-      {/* Minimal 3-zone top bar */}
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-6 border-b border-white/10 bg-[#0b0a0d]/92 px-4 backdrop-blur-md sm:px-6">
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            setTab('PLAY');
+    <div className="fixed inset-0 flex h-[100dvh] w-[100vw] items-center justify-center overflow-hidden bg-[#070608] text-[#ece6db]">
+      {stage === 'LOADING' && <CinematicLoader onComplete={handleLoaderComplete} />}
+
+      {stage === 'AUTH' && (
+        <AuthGate
+          onAuthSuccess={handleAuthSuccess}
+          onTriggerOwnerVault={handleTriggerOwnerVault}
+        />
+      )}
+
+      {stage === 'GAME' && userEmail && (
+        <GamePortrait
+          userEmail={userEmail}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
+          isOwnerVerified={ownerVerified && isAuthorizedOwnerEmail(userEmail)}
+          isPlayerPreview={playerPreview}
+          unlimitedHints={ownerVerified && unlimitedHints}
+          instantSolveEnabled={ownerVerified && instantSolveEnabled}
+          forcedDoorId={forcedDoorId}
+          onClearForcedDoor={() => setForcedDoorId(null)}
+          saveRefreshToken={saveRefreshToken}
+          onLogout={handleLogout}
+          onTriggerOwnerVault={handleTriggerOwnerVault}
+          onOpenOwnerDashboard={() => {
+            if (ownerVerified && isAuthorizedOwnerEmail(userEmail)) {
+              setPlayerPreview(false);
+              setStage('OWNER');
+            } else {
+              handleTriggerOwnerVault(userEmail);
+            }
           }}
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap text-base font-semibold tracking-wide text-[#f4ede2]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          <img
-            src="/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg"
-            alt="100-doors-escape icon"
-            className="h-8 w-8 rounded-lg border border-[#d4a259]/40 object-cover"
+          onExitPlayerPreview={() => {
+            setPlayerPreview(false);
+            if (ownerVerified) {
+              setStage('OWNER');
+            }
+          }}
+        />
+      )}
+
+      {canViewOwnerDashboard && (
+        <div className="h-full w-full overflow-hidden sm:aspect-[9/16] sm:h-[min(96dvh,860px)] sm:w-auto sm:max-w-[96vw] sm:rounded-[28px] sm:border sm:border-[#e5be70]/35 sm:shadow-[0_28px_80px_rgba(0,0,0,0.9)]">
+          <OwnerDashboard
+            currentUnlockedLevel={currentUnlockedLevel}
+            unlimitedHints={unlimitedHints}
+            instantSolveEnabled={instantSolveEnabled}
+            onToggleUnlimitedHints={() => setUnlimitedHints((v) => !v)}
+            onToggleInstantSolve={() => setInstantSolveEnabled((v) => !v)}
+            onJumpToDoor={(doorNumber) => {
+              if (!userEmail) {
+                setUserEmail(OWNER_EMAIL);
+              }
+              setPlayerPreview(false);
+              setForcedDoorId(doorNumber);
+              setStage('GAME');
+            }}
+            onStartPlayerPreview={() => {
+              if (!userEmail) {
+                setUserEmail(OWNER_EMAIL);
+              }
+              setPlayerPreview(true);
+              setForcedDoorId(null);
+              setStage('GAME');
+            }}
+            onRefreshActiveSave={() => setSaveRefreshToken((t) => t + 1)}
+            onLockExit={handleLockOwnerMode}
           />
-          <span>100-doors-escape</span>
-        </a>
+        </div>
+      )}
 
-        <nav className="flex items-center gap-5 text-xs font-medium sm:gap-7 sm:text-sm" aria-label="Workspace views">
-          <button
-            type="button"
-            onClick={() => setTab('PLAY')}
-            className={`shrink-0 cursor-pointer whitespace-nowrap border-b-2 py-1 transition-colors ${
-              tab === 'PLAY'
-                ? 'border-[#d4a259] text-[#f5d9a4]'
-                : 'border-transparent text-[#a8a093] hover:text-[#ece6db]'
-            }`}
-          >
-            Play Game
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('FILES')}
-            className={`shrink-0 cursor-pointer whitespace-nowrap border-b-2 py-1 transition-colors ${
-              tab === 'FILES'
-                ? 'border-[#d4a259] text-[#f5d9a4]'
-                : 'border-transparent text-[#a8a093] hover:text-[#ece6db]'
-            }`}
-          >
-            Godot Project
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('AUDIT')}
-            className={`shrink-0 cursor-pointer whitespace-nowrap border-b-2 py-1 transition-colors ${
-              tab === 'AUDIT'
-                ? 'border-[#d4a259] text-[#f5d9a4]'
-                : 'border-transparent text-[#a8a093] hover:text-[#ece6db]'
-            }`}
-          >
-            APK Checklist
-          </button>
-        </nav>
-
-        <button
-          type="button"
-          onClick={() => setMuted((m) => !m)}
-          className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-medium whitespace-nowrap text-[#e4dccf] transition-colors hover:border-[#d4a259]/60"
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-        >
-          {muted ? <VolumeX className="h-3.5 w-3.5" aria-hidden="true" /> : <Volume2 className="h-3.5 w-3.5 text-[#d4a259]" aria-hidden="true" />}
-          <span className="hidden sm:inline">{muted ? 'Muted' : 'Sound On'}</span>
-        </button>
-      </header>
-
-      <main className="flex flex-1 flex-col">
-        {tab === 'PLAY' && <GamePortrait muted={muted} />}
-        {tab === 'FILES' && <GodotProjectView />}
-        {tab === 'AUDIT' && <ApkChecklistView />}
-      </main>
+      {vaultOpen && (
+        <OwnerVaultModal
+          prefillEmail={vaultPrefill}
+          onVerified={handleOwnerVerified}
+          onClose={() => setVaultOpen(false)}
+        />
+      )}
     </div>
   );
 }

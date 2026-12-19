@@ -1,3 +1,11 @@
+import authKeyArt from '../assets/images/auth_key_art_1797675462439.jpg';
+import cryptexArt from '../assets/images/item_cryptex_brass_1797675460766.jpg';
+import door01Art from '../assets/images/level01_study_room_1797675461374.jpg';
+import door02Art from '../assets/images/door02_ancient_temple_1797675931880.jpg';
+import door03Art from '../assets/images/door03_haunted_foyer_1797675933902.jpg';
+import door04Art from '../assets/images/door04_secret_lab_1797675934736.jpg';
+import door05Art from '../assets/images/door05_final_observatory_1797675936117.jpg';
+
 export type Difficulty = 'Normal' | 'Mystery Master';
 
 export interface PlayableDoorMeta {
@@ -38,11 +46,9 @@ export interface SaveState {
   show_clue_glints: boolean;
 }
 
-export const SAVE_STORAGE_KEY = 'mystery_100_save_v2';
-
 export const DEFAULT_SAVE: SaveState = {
   unlocked_level: 1,
-  hints_remaining: 5,
+  hints_remaining: 3,
   level_stars: {},
   best_times: {},
   achievements: [],
@@ -52,8 +58,8 @@ export const DEFAULT_SAVE: SaveState = {
   show_clue_glints: true,
 };
 
-export const MENU_ART = '/src/assets/images/auth_key_art_1797675462439.jpg';
-export const CRYPTEX_ART = '/src/assets/images/item_cryptex_brass_1797675460766.jpg';
+export const MENU_ART = authKeyArt;
+export const CRYPTEX_ART = cryptexArt;
 
 export const CHAPTERS: ChapterMeta[] = [
   {
@@ -105,7 +111,7 @@ export const PLAYABLE_DOORS: PlayableDoorMeta[] = [
     title: 'Silent Study',
     chapterName: 'Mystery House',
     subtitle: 'Craft flame, reveal soot brick numbers, slice the portrait, and unlock the brass cryptex.',
-    image: '/src/assets/images/level01_study_room_1797675461374.jpg',
+    image: door01Art,
     puzzleType: 'Crafting + Cryptex Code',
     parSeconds: 120,
   },
@@ -115,7 +121,7 @@ export const PLAYABLE_DOORS: PlayableDoorMeta[] = [
     title: 'Sun Sanctum',
     chapterName: 'Ancient Temple',
     subtitle: 'Gather the sun prism and bronze flint to align all three temple glyph rings.',
-    image: '/src/assets/images/door02_ancient_temple_1797675931880.jpg',
+    image: door02Art,
     puzzleType: 'Prism Light + Glyph Rings',
     parSeconds: 110,
   },
@@ -125,7 +131,7 @@ export const PLAYABLE_DOORS: PlayableDoorMeta[] = [
     title: 'Midnight Foyer',
     chapterName: 'Haunted Mansion',
     subtitle: 'Unlock the upright piano and play the four-note reflection melody to free the silver key.',
-    image: '/src/assets/images/door03_haunted_foyer_1797675933902.jpg',
+    image: door03Art,
     puzzleType: 'Mirror Clue + Piano Melody',
     parSeconds: 115,
   },
@@ -135,7 +141,7 @@ export const PLAYABLE_DOORS: PlayableDoorMeta[] = [
     title: 'Vault Sector B',
     chapterName: 'Secret Laboratory',
     subtitle: 'Restore the breaker fuse, balance 12V across switches, and decode the glowing reagents.',
-    image: '/src/assets/images/door04_secret_lab_1797675934736.jpg',
+    image: door04Art,
     puzzleType: 'Circuit Math + Keypad',
     parSeconds: 125,
   },
@@ -145,7 +151,7 @@ export const PLAYABLE_DOORS: PlayableDoorMeta[] = [
     title: 'Star Observatory',
     chapterName: 'The Final Mystery',
     subtitle: 'Turn the brass orrery, inspect the telescope star chart, and align the gilded dial.',
-    image: '/src/assets/images/door05_final_observatory_1797675936117.jpg',
+    image: door05Art,
     puzzleType: 'Compass + Celestial Dial',
     parSeconds: 130,
   },
@@ -161,25 +167,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'circuit_pro', title: 'High Voltage', description: 'Balance the secret lab breaker to exactly 12V.' },
   { id: 'all_chapters', title: 'Five Realms Cleared', description: 'Complete all 5 handcrafted chapter showcase doors.' },
 ];
-
-export function loadSaveState(): SaveState {
-  try {
-    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SAVE };
-    const parsed = JSON.parse(raw) as Partial<SaveState>;
-    return { ...DEFAULT_SAVE, ...parsed };
-  } catch {
-    return { ...DEFAULT_SAVE };
-  }
-}
-
-export function persistSaveState(state: SaveState): void {
-  try {
-    localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore quota errors
-  }
-}
 
 export function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);

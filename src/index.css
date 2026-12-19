@@ -10,138 +10,201 @@
   html,
   body,
   #root {
-    min-height: 100%;
-    background-color: #0b0a0d;
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    background-color: #070608;
     color: #ece6db;
     font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
   }
 }
 
-/* Custom game atmosphere keyframes (compositor-only transform/opacity) */
+/* ==================== ATMOSPHERE & GAME FX ==================== */
 @keyframes mistDrift {
-  0% {
-    transform: translate3d(-6%, 0, 0) scale(1.05);
-    opacity: 0.22;
-  }
-  50% {
-    transform: translate3d(6%, -2%, 0) scale(1.1);
-    opacity: 0.36;
-  }
-  100% {
-    transform: translate3d(-6%, 0, 0) scale(1.05);
-    opacity: 0.22;
-  }
+  0% { transform: translate3d(-6%, 0, 0) scale(1.05); opacity: 0.22; }
+  50% { transform: translate3d(6%, -2%, 0) scale(1.1); opacity: 0.36; }
+  100% { transform: translate3d(-6%, 0, 0) scale(1.05); opacity: 0.22; }
 }
 
 @keyframes godRayPulse {
-  0%, 100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.56;
-  }
+  0%, 100% { opacity: 0.32; }
+  50% { opacity: 0.56; }
 }
 
 @keyframes fireFlicker {
-  0%, 100% {
-    transform: scale(1) translate3d(0, 0, 0);
-    opacity: 0.72;
-  }
-  25% {
-    transform: scale(1.08, 1.12) translate3d(-1px, -2px, 0);
-    opacity: 0.88;
-  }
-  50% {
-    transform: scale(0.95, 1.04) translate3d(1px, 1px, 0);
-    opacity: 0.65;
-  }
-  75% {
-    transform: scale(1.05, 0.98) translate3d(-1px, -1px, 0);
-    opacity: 0.82;
-  }
+  0%, 100% { transform: scale(1) translate3d(0, 0, 0); opacity: 0.72; }
+  25% { transform: scale(1.08, 1.12) translate3d(-1px, -2px, 0); opacity: 0.88; }
+  50% { transform: scale(0.95, 1.04) translate3d(1px, 1px, 0); opacity: 0.65; }
+  75% { transform: scale(1.05, 0.98) translate3d(-1px, -1px, 0); opacity: 0.82; }
 }
 
 @keyframes cardShake {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  20% { transform: translate3d(-10px, 0, 0); }
-  40% { transform: translate3d(10px, 0, 0); }
-  60% { transform: translate3d(-7px, 0, 0); }
-  80% { transform: translate3d(7px, 0, 0); }
+  18% { transform: translate3d(-11px, 0, 0); }
+  36% { transform: translate3d(11px, 0, 0); }
+  54% { transform: translate3d(-8px, 0, 0); }
+  72% { transform: translate3d(8px, 0, 0); }
+  88% { transform: translate3d(-4px, 0, 0); }
 }
 
 @keyframes hintRingPulse {
-  0% {
-    transform: translate(-50%, -50%) scale(1.25);
-    opacity: 0.55;
-  }
-  50% {
-    transform: translate(-50%, -50%) scale(0.92);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1.25);
-    opacity: 0.55;
-  }
+  0% { transform: translate(-50%, -50%) scale(1.25); opacity: 0.55; }
+  50% { transform: translate(-50%, -50%) scale(0.92); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0.55; }
 }
 
 @keyframes pointerTap {
-  0%, 100% {
-    transform: translate3d(0, 6px, 0) scale(1);
-  }
-  45% {
-    transform: translate3d(0, -4px, 0) scale(0.84);
-  }
-  70% {
-    transform: translate3d(0, 2px, 0) scale(1);
-  }
+  0%, 100% { transform: translate3d(0, 6px, 0) scale(1); }
+  45% { transform: translate3d(0, -4px, 0) scale(0.84); }
+  70% { transform: translate3d(0, 2px, 0) scale(1); }
 }
 
 @keyframes doorRevealGlow {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.85; }
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.9; }
 }
 
 @keyframes subtleCardEnter {
-  from {
+  from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* ==================== PRELOADER & AUTH CINEMATICS ==================== */
+@keyframes emblemSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes emblemSpinReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes emblemPulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 18px rgba(212, 162, 89, 0.35)); }
+  50% { transform: scale(1.045); filter: drop-shadow(0 0 32px rgba(242, 198, 114, 0.72)); }
+}
+
+@keyframes shimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes borderRotate {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes card3dEntrance {
+  0% {
     opacity: 0;
-    transform: translate3d(0, 22px, 0) scale(0.96);
+    transform: perspective(1000px) rotateX(12deg) translate3d(0, 34px, -40px) scale(0.92);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: perspective(1000px) rotateX(0deg) translate3d(0, 0, 0) scale(1);
   }
 }
 
-.animate-mist {
-  animation: mistDrift 18s ease-in-out infinite;
+@keyframes sealFlash {
+  0% { opacity: 0; transform: scale(0.85); }
+  30% { opacity: 0.92; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.22); }
 }
 
-.animate-godray {
-  animation: godRayPulse 8s ease-in-out infinite;
+@keyframes keyholeZoom {
+  0% { opacity: 1; transform: scale(1); }
+  65% { opacity: 0.95; transform: scale(1.45); }
+  100% { opacity: 0; transform: scale(2.8); }
 }
 
-.animate-fire {
-  animation: fireFlicker 1.9s ease-in-out infinite;
+@keyframes tabMorphIn {
+  from { opacity: 0; transform: perspective(700px) rotateY(-8deg) translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: perspective(700px) rotateY(0deg) translate3d(0, 0, 0); }
 }
 
-.animate-shake {
-  animation: cardShake 0.34s ease-in-out;
+.animate-mist { animation: mistDrift 18s ease-in-out infinite; }
+.animate-godray { animation: godRayPulse 8s ease-in-out infinite; }
+.animate-fire { animation: fireFlicker 1.9s ease-in-out infinite; }
+.animate-shake { animation: cardShake 0.36s ease-in-out; }
+.animate-hint-ring { animation: hintRingPulse 1.5s ease-in-out infinite; }
+.animate-pointer-tap { animation: pointerTap 1.3s ease-in-out infinite; }
+.animate-card-enter { animation: subtleCardEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-cipher-glow { animation: doorRevealGlow 2.8s ease-in-out infinite; }
+.animate-emblem-spin { animation: emblemSpinSlow 24s linear infinite; }
+.animate-emblem-spin-rev { animation: emblemSpinReverse 34s linear infinite; }
+.animate-emblem-pulse { animation: emblemPulse 3.2s ease-in-out infinite; }
+.animate-shimmer { animation: shimmerSweep 1.8s ease-in-out infinite; }
+.animate-border-sweep { animation: borderRotate 7s linear infinite; }
+.animate-card-3d { animation: card3dEntrance 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-seal-flash { animation: sealFlash 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-keyhole-zoom { animation: keyholeZoom 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-tab-morph { animation: tabMorphIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+.temple-door-left {
+  transition: transform 0.95s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.65s ease;
+  transform: translate3d(0, 0, 0);
+}
+.temple-door-left.is-open {
+  transform: translate3d(-102%, 0, 0);
+  opacity: 0.25;
 }
 
-.animate-hint-ring {
-  animation: hintRingPulse 1.5s ease-in-out infinite;
+.temple-door-right {
+  transition: transform 0.95s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.65s ease;
+  transform: translate3d(0, 0, 0);
+}
+.temple-door-right.is-open {
+  transform: translate3d(102%, 0, 0);
+  opacity: 0.25;
 }
 
-.animate-pointer-tap {
-  animation: pointerTap 1.3s ease-in-out infinite;
+/* Subtle obsidian stone grain pattern */
+.obsidian-backdrop {
+  background-color: #070608;
+  background-image:
+    radial-gradient(ellipse at 50% 24%, rgba(212, 162, 89, 0.14) 0%, transparent 56%),
+    radial-gradient(ellipse at 50% 82%, rgba(92, 65, 34, 0.14) 0%, transparent 55%),
+    repeating-linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 14px
+    );
 }
 
-.animate-card-enter {
-  animation: subtleCardEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+/* Metallic ripple sheen button */
+.gold-ripple-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e5bf73 0%, #c89342 52%, #dfb465 100%);
+  box-shadow: 0 8px 28px rgba(212, 162, 89, 0.28), inset 0 1px 0 rgba(255, 245, 214, 0.55);
 }
-
-.animate-cipher-glow {
-  animation: doorRevealGlow 2.8s ease-in-out infinite;
+.gold-ripple-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 252, 235, 0.45), transparent);
+  transform: translateX(-160%) skewX(-20deg);
+  transition: transform 0.65s ease;
+}
+.gold-ripple-btn:hover::after,
+.gold-ripple-btn:active::after {
+  transform: translateX(300%) skewX(-20deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -152,7 +215,16 @@
   .animate-hint-ring,
   .animate-pointer-tap,
   .animate-card-enter,
-  .animate-cipher-glow {
+  .animate-cipher-glow,
+  .animate-emblem-spin,
+  .animate-emblem-spin-rev,
+  .animate-emblem-pulse,
+  .animate-shimmer,
+  .animate-border-sweep,
+  .animate-card-3d,
+  .animate-seal-flash,
+  .animate-keyhole-zoom,
+  .animate-tab-morph {
     animation: none;
   }
 }

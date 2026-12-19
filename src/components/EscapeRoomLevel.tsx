@@ -11,6 +11,7 @@ import {
   Sparkles,
   Star,
   X,
+  Zap,
 } from 'lucide-react';
 import { audioEngine } from '../lib/audioEngine';
 import { CRYPTEX_ART, Difficulty, formatSeconds, PLAYABLE_DOORS, PlayableDoorMeta } from '../lib/gameData';
@@ -25,6 +26,8 @@ interface HintStep {
 interface EscapeRoomLevelProps {
   doorId: number;
   hintsRemaining: number;
+  unlimitedHints?: boolean;
+  instantSolveEnabled?: boolean;
   difficulty: Difficulty;
   showClueGlints: boolean;
   onToggleGlints: () => void;
@@ -95,6 +98,8 @@ function DustCanvas({ color = '244, 224, 184' }: { color?: string }) {
 export function EscapeRoomLevel({
   doorId,
   hintsRemaining,
+  unlimitedHints = false,
+  instantSolveEnabled = false,
   difficulty,
   showClueGlints,
   onToggleGlints,
@@ -351,9 +356,9 @@ export function EscapeRoomLevel({
     if (unlocked || paused || adBusy) return;
     audioEngine.play('click');
 
-    if (hintsRemaining > 0 && onConsumeHint()) {
+    if (unlimitedHints || (hintsRemaining > 0 && onConsumeHint())) {
       const step = getNextHint();
-      setHintsUsed((h) => h + 1);
+      if (!unlimitedHints) setHintsUsed((h) => h + 1);
       setActiveHint(step);
       setMessage(step.text);
       if (hintTimer.current !== null) clearTimeout(hintTimer.current);
@@ -388,7 +393,7 @@ export function EscapeRoomLevel({
 
   return (
     <div
-      className={`relative aspect-[9/16] h-[min(86vh,820px)] max-h-[820px] w-auto max-w-full overflow-hidden rounded-[26px] border border-[#d4a259]/25 bg-[#09080b] shadow-[0_28px_80px_rgba(0,0,0,0.88)] ${
+      className={`relative h-full w-full overflow-hidden rounded-none border-0 bg-[#09080b] shadow-[0_28px_80px_rgba(0,0,0,0.88)] sm:rounded-[28px] sm:border sm:border-[#d4a259]/25 ${
         shake ? 'animate-shake' : ''
       }`}
     >
@@ -960,6 +965,17 @@ export function EscapeRoomLevel({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {instantSolveEnabled && !unlocked && (
+              <button
+                type="button"
+                onClick={() => finishDoor()}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#e5be70]/70 bg-[#e5be70]/20 text-[#fae0a2] hover:bg-[#e5be70]/35"
+                aria-label="Instant solve door"
+                title="Instant solve (Owner QA)"
+              >
+                <Zap className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -983,7 +999,7 @@ export function EscapeRoomLevel({
               className="flex h-9 cursor-pointer items-center gap-1 rounded-lg bg-[#d4a259] px-2.5 text-xs font-semibold text-[#130f0a] hover:bg-[#e1b46f] disabled:opacity-60 tabular-nums"
             >
               <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{adBusy ? 'Ad...' : hintsRemaining > 0 ? `${hintsRemaining}` : '+1'}</span>
+              <span>{adBusy ? 'Ad...' : unlimitedHints ? '∞' : hintsRemaining > 0 ? `${hintsRemaining}` : '+1'}</span>
             </button>
           </div>
         </div>
