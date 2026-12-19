@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  ChevronLeft,
   ChevronRight,
   Crown,
   Lock,
@@ -16,7 +17,6 @@ import {
 import { audioEngine } from '../lib/audioEngine';
 import {
   ACHIEVEMENTS,
-  CHAPTERS,
   Difficulty,
   formatSeconds,
   MENU_ART,
@@ -24,17 +24,26 @@ import {
   SaveState,
 } from '../lib/gameData';
 import {
+  getDifficultyTier,
+  getLevelDisplayTitle,
+  getTierBadgeStyle,
+} from '../lib/proceduralLevels';
+import {
   createFreshSave,
   isAuthorizedOwnerEmail,
   loadUserProgress,
   resetUserProgress,
   saveUserProgress,
+  TOTAL_LEVELS,
 } from '../lib/storage';
+import { BgmControls } from './BgmControls';
 import { EscapeRoomLevel } from './EscapeRoomLevel';
+import { ProceduralChamberLevel } from './ProceduralChamberLevel';
 
 type ShellScreen = 'MENU' | 'LEVEL_SELECT' | 'ACHIEVEMENTS' | 'PLAYING';
 
 const ICON_ASSET = '/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
+const PAGE_SIZE = 20;
 
 export interface GamePortraitProps {
   userEmail: string;
@@ -48,7 +57,7 @@ export interface GamePortraitProps {
   onClearForcedDoor: () => void;
   saveRefreshToken: number;
   onLogout: () => void;
-  onTriggerOwnerVault: (prefillEmail?: string) => void;
+  onTriggerOwnerVault: () => void;
   onOpenOwnerDashboard: () => void;
   onExitPlayerPreview: () => void;
 }
@@ -73,21 +82,24 @@ export function GamePortrait({
   const [save, setSave] = useState<SaveState>(() =>
     isPlayerPreview ? createFreshSave() : loadUserProgress(userEmail),
   );
-  const [activeDoorId, setActiveDoorId] = useState<number>(1);
-  const [activeChapterId, setActiveChapterId] = useState<number>(1);
+  const [activeDoorId, setActiveDoorId] = useState<number>(() =>
+    isPlayerPreview ? 1 : loadUserProgress(userEmail).currentLevel || 1,
+  );
+  const [levelPage, setLevelPage] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
   const [menuBgFailed, setMenuBgFailed] = useState(false);
 
-  // Hidden 5-tap trigger inside Settings header
   const secretTapTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
-    setSave(isPlayerPreview ? createFreshSave() : loadUserProgress(userEmail));
+    const loaded = isPlayerPreview ? createFreshSave() : loadUserProgress(userEmail);
+    setSave(loaded);
+    setActiveDoorId(isPlayerPreview ? 1 : loaded.currentLevel || 1);
+    setLevelPage(Math.floor(((isPlayerPreview ? 1 : loaded.highestUnlockedLevel) - 1) / PAGE_SIZE));
     if (isPlayerPreview) {
       setScreen('MENU');
-      setActiveDoorId(1);
     }
   }, [userEmail, isPlayerPreview, saveRefreshToken]);
 
@@ -99,27 +111,32 @@ export function GamePortrait({
     audioEngine.setVolumes(save.music_volume, save.sfx_volume);
   }, [save.music_volume, save.sfx_volume]);
 
+  useEffect(() => {
+    audioEngine.setEnabled(save.bgm_enabled, save.sfx_enabled);
+  }, [save.bgm_enabled, save.sfx_enabled]);
+
   const showToast = (text: string) => {
     setToastText(text);
     window.setTimeout(() => setToastText((curr) => (curr === text ? null : curr)), 3200);
   };
 
   useEffect(() => {
-    if (forcedDoorId === null) return;
-    if (forcedDoorId >= 1 && forcedDoorId <= PLAYABLE_DOORS.length) {
-      setActiveDoorId(forcedDoorId);
-      setScreen('PLAYING');
-    } else if (forcedDoorId > PLAYABLE_DOORS.length && forcedDoorId <= 100) {
-      const targetChapter = Math.min(5, Math.max(1, Math.ceil(forcedDoorId / 20)));
-      setActiveChapterId(targetChapter);
-      setSave((prev) => {
-        const next: SaveState = { ...prev, unlocked_level: Math.max(prev.unlocked_level, forcedDoorId) };
-        if (!isPlayerPreview) saveUserProgress(userEmail, next);
-        return next;
-      });
-      setScreen('LEVEL_SELECT');
-      showToast(`Door ${String(forcedDoorId).padStart(2, '0')} slot unlocked in Chapter ${targetChapter} (Stage 4 queue).`);
-    }
+    if (forcedDoorId === null || forcedDoorId < 1) return;
+    const safeDoor = Math.floor(forcedDoorId);
+    setSave((prev) => {
+      const highest = Math.max(prev.highestUnlockedLevel, prev.unlocked_level, safeDoor);
+      const next: SaveState = {
+        ...prev,
+        unlocked_level: highest,
+        highestUnlockedLevel: highest,
+        currentLevel: safeDoor,
+      };
+      if (!isPlayerPreview) saveUserProgress(userEmail, next);
+      return next;
+    });
+    setActiveDoorId(safeDoor);
+    setLevelPage(Math.floor((safeDoor - 1) / PAGE_SIZE));
+    setScreen('PLAYING');
     onClearForcedDoor();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forcedDoorId]);
@@ -129,6 +146,16 @@ export function GamePortrait({
     if (!isPlayerPreview) {
       saveUserProgress(userEmail, next);
     }
+  };
+
+  const patchSave = (partial: Partial<SaveState>) => {
+    setSave((prev) => {
+      const next = { ...prev, ...partial };
+      if (!isPlayerPreview) {
+        saveUserProgress(userEmail, next);
+      }
+      return next;
+    });
   };
 
   const handleUnlockAchievement = (id: string) => {
@@ -151,9 +178,16 @@ export function GamePortrait({
       const prevStars = prev.level_stars[key] ?? 0;
       const prevBest = prev.best_times[key];
       const bonusHint = stars === 3 && prevStars < 3 ? 1 : 0;
+      const nextUnlocked = Math.min(
+        TOTAL_LEVELS,
+        Math.max(prev.unlocked_level, prev.highestUnlockedLevel, doorId + 1),
+      );
+      const nextCurrent = Math.min(TOTAL_LEVELS, doorId + 1);
       const next: SaveState = {
         ...prev,
-        unlocked_level: Math.max(prev.unlocked_level, Math.min(doorId + 1, PLAYABLE_DOORS.length)),
+        unlocked_level: nextUnlocked,
+        highestUnlockedLevel: nextUnlocked,
+        currentLevel: nextCurrent,
         hints_remaining: prev.hints_remaining + bonusHint,
         level_stars: { ...prev.level_stars, [key]: Math.max(prevStars, stars) },
         best_times: {
@@ -162,7 +196,13 @@ export function GamePortrait({
         },
       };
       if (!isPlayerPreview) saveUserProgress(userEmail, next);
-      if (bonusHint > 0) showToast('3 Stars earned! +1 bonus hint added.');
+      if (doorId >= TOTAL_LEVELS) {
+        showToast('Grand Champion! All 1,000 Doors escaped!');
+      } else if (bonusHint > 0) {
+        showToast(`Door ${String(nextCurrent).padStart(3, '0')} unlocked! +1 bonus hint.`);
+      } else {
+        showToast(`Door ${String(nextCurrent).padStart(3, '0')} unlocked!`);
+      }
       return next;
     });
   };
@@ -186,7 +226,7 @@ export function GamePortrait({
       if (isOwnerVerified && isAuthorizedOwnerEmail(userEmail)) {
         onOpenOwnerDashboard();
       } else {
-        onTriggerOwnerVault(userEmail);
+        onTriggerOwnerVault();
       }
     }
   };
@@ -196,24 +236,39 @@ export function GamePortrait({
     const fresh = isPlayerPreview ? createFreshSave() : resetUserProgress(userEmail);
     setSave(fresh);
     setActiveDoorId(1);
+    setLevelPage(0);
     setResetConfirmOpen(false);
     setSettingsOpen(false);
     setScreen('MENU');
     showToast('Progress reset to Door 01 (0 stars · 0 badges · 3 hints).');
   };
 
+  const highestUnlocked = Math.max(1, save.highestUnlockedLevel || 1, save.unlocked_level || 1);
+  const resumeDoor = Math.max(1, Math.min(highestUnlocked, save.currentLevel || highestUnlocked));
   const totalStars = Object.values(save.level_stars).reduce((acc, n) => acc + n, 0);
+  const totalStarGoal = Math.max(15, highestUnlocked * 3);
   const completedCount = Object.keys(save.level_stars).length;
-  const currentUnlockedPlayable = Math.max(1, Math.min(save.unlocked_level, PLAYABLE_DOORS.length));
-  const selectedChapter = CHAPTERS.find((c) => c.id === activeChapterId) ?? CHAPTERS[0];
   const isOwnerEmailSignedIn = !isPlayerPreview && isAuthorizedOwnerEmail(userEmail);
 
   const openDoor = (doorId: number) => {
+    const safeDoor = Math.max(1, Math.floor(doorId));
     audioEngine.unlock();
     audioEngine.play('click');
-    setActiveDoorId(doorId);
+    setActiveDoorId(safeDoor);
+    setSave((prev) => {
+      const next: SaveState = { ...prev, currentLevel: safeDoor };
+      if (!isPlayerPreview) saveUserProgress(userEmail, next);
+      return next;
+    });
     setScreen('PLAYING');
   };
+
+  // Pagination calculation for full 1 to 1,000 levels (50 pages × 20 doors)
+  const totalPages = Math.ceil(TOTAL_LEVELS / PAGE_SIZE);
+  const clampedPage = Math.max(0, Math.min(totalPages - 1, levelPage));
+  const pageStart = clampedPage * PAGE_SIZE + 1;
+  const pageEnd = Math.min(TOTAL_LEVELS, pageStart + PAGE_SIZE - 1);
+  const pageDoors = Array.from({ length: pageEnd - pageStart + 1 }, (_, i) => pageStart + i);
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#070608]">
@@ -235,22 +290,47 @@ export function GamePortrait({
       {/* Portrait Mobile Stage Shell (Full-bleed on phones, centered 9:16 on desktop) */}
       <div className="relative h-full w-full overflow-hidden sm:aspect-[9/16] sm:h-[min(96dvh,860px)] sm:w-auto sm:max-w-[96vw]">
         {screen === 'PLAYING' ? (
-          <EscapeRoomLevel
-            doorId={activeDoorId}
-            hintsRemaining={save.hints_remaining}
-            unlimitedHints={!isPlayerPreview && unlimitedHints}
-            instantSolveEnabled={!isPlayerPreview && instantSolveEnabled}
-            difficulty={save.difficulty}
-            showClueGlints={save.show_clue_glints}
-            onToggleGlints={() => updateSave({ ...save, show_clue_glints: !save.show_clue_glints })}
-            onConsumeHint={handleConsumeHint}
-            onGrantAdHint={() => showToast('Rewarded test ad complete — animated hint ready.')}
-            onUnlockAchievement={handleUnlockAchievement}
-            onComplete={handleDoorComplete}
-            onSelectDoor={(id) => setActiveDoorId(id)}
-            onOpenLevelSelect={() => setScreen('LEVEL_SELECT')}
-            onOpenMainMenu={() => setScreen('MENU')}
-          />
+          activeDoorId <= PLAYABLE_DOORS.length ? (
+            <EscapeRoomLevel
+              doorId={activeDoorId}
+              hintsRemaining={save.hints_remaining}
+              unlimitedHints={!isPlayerPreview && unlimitedHints}
+              instantSolveEnabled={!isPlayerPreview && instantSolveEnabled}
+              difficulty={save.difficulty}
+              showClueGlints={save.show_clue_glints}
+              onToggleGlints={() => updateSave({ ...save, show_clue_glints: !save.show_clue_glints })}
+              onConsumeHint={handleConsumeHint}
+              onGrantAdHint={() => showToast('Rewarded test ad complete — animated hint ready.')}
+              onUnlockAchievement={handleUnlockAchievement}
+              onComplete={handleDoorComplete}
+              onSelectDoor={(id) => openDoor(id)}
+              onOpenLevelSelect={() => {
+                setLevelPage(Math.floor((activeDoorId - 1) / PAGE_SIZE));
+                setScreen('LEVEL_SELECT');
+              }}
+              onOpenMainMenu={() => setScreen('MENU')}
+            />
+          ) : (
+            <ProceduralChamberLevel
+              doorId={activeDoorId}
+              hintsRemaining={save.hints_remaining}
+              unlimitedHints={!isPlayerPreview && unlimitedHints}
+              instantSolveEnabled={!isPlayerPreview && instantSolveEnabled}
+              difficulty={save.difficulty}
+              showClueGlints={save.show_clue_glints}
+              onToggleGlints={() => updateSave({ ...save, show_clue_glints: !save.show_clue_glints })}
+              onConsumeHint={handleConsumeHint}
+              onGrantAdHint={() => showToast('Rewarded test ad complete — hint ready.')}
+              onUnlockAchievement={handleUnlockAchievement}
+              onComplete={handleDoorComplete}
+              onSelectDoor={(id) => openDoor(id)}
+              onOpenLevelSelect={() => {
+                setLevelPage(Math.floor((activeDoorId - 1) / PAGE_SIZE));
+                setScreen('LEVEL_SELECT');
+              }}
+              onOpenMainMenu={() => setScreen('MENU')}
+            />
+          )
         ) : (
           <div className="relative flex h-full w-full flex-col overflow-hidden rounded-none border-0 bg-[#09080b] shadow-[0_28px_80px_rgba(0,0,0,0.88)] sm:rounded-[28px] sm:border sm:border-[#d4a259]/25">
             {/* Backdrop art */}
@@ -275,7 +355,7 @@ export function GamePortrait({
                   <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 backdrop-blur-sm tabular-nums">
                     <span className="flex items-center gap-1 text-[#f2cb85]">
                       <Star className="h-3.5 w-3.5 fill-[#e6b45c] text-[#e6b45c]" aria-hidden="true" />
-                      {totalStars} / 15
+                      {totalStars} / {totalStarGoal}
                     </span>
                     <span aria-hidden="true" className="text-white/25">·</span>
                     <span>Hints: {!isPlayerPreview && unlimitedHints ? '∞' : save.hints_remaining}</span>
@@ -319,7 +399,7 @@ export function GamePortrait({
                     />
                   </div>
                   <p className="text-[11px] font-medium tracking-[0.22em] text-[#e5be70] uppercase">
-                    Offline Mystery Escape
+                    Infinite Mystery Escape
                   </p>
                   <h1
                     className="mt-1 text-balance text-[26px] leading-tight font-semibold tracking-wider text-[#f7f0e2]"
@@ -328,15 +408,15 @@ export function GamePortrait({
                     100-DOORS-ESCAPE
                   </h1>
                   <p className="mt-2 text-xs text-[#bdb3a2] tabular-nums">
-                    {completedCount} of {PLAYABLE_DOORS.length} chapter doors escaped · {save.difficulty}
+                    {completedCount} cleared · Highest: Door {String(highestUnlocked).padStart(2, '0')} · {save.difficulty}
                   </p>
 
                   <button
                     type="button"
-                    onClick={() => openDoor(currentUnlockedPlayable)}
+                    onClick={() => openDoor(resumeDoor)}
                     className="gold-ripple-btn mt-6 h-12 w-full max-w-[264px] cursor-pointer rounded-xl px-6 text-sm font-bold tracking-wide text-[#171108] transition-transform active:scale-[0.98]"
                   >
-                    Play Door {String(currentUnlockedPlayable).padStart(2, '0')}
+                    Play Door {String(resumeDoor).padStart(2, '0')}
                   </button>
 
                   <div className="mt-3 flex w-full max-w-[264px] gap-2">
@@ -345,11 +425,12 @@ export function GamePortrait({
                       onClick={() => {
                         audioEngine.unlock();
                         audioEngine.play('click');
+                        setLevelPage(Math.floor((resumeDoor - 1) / PAGE_SIZE));
                         setScreen('LEVEL_SELECT');
                       }}
                       className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-black/55 text-xs font-medium text-[#ede5d8] hover:border-[#d4a259]/55"
                     >
-                      Chapters (100)
+                      Doors (1,000)
                     </button>
                     <button
                       type="button"
@@ -366,22 +447,28 @@ export function GamePortrait({
                   </div>
                 </div>
 
-                {/* Signed-in account whisper footer */}
+                {/* Signed-in account whisper footer (never leaks internal QA tag) */}
                 <p className="truncate text-center text-[10px] text-[#9b9180]">
-                  {isPlayerPreview ? 'Preview Mode · Fresh Player State' : userEmail}
+                  {isPlayerPreview
+                    ? 'Preview Mode · Fresh Player State'
+                    : userEmail === '__owner_qa_sandbox__'
+                      ? 'Owner Testing Session'
+                      : userEmail}
                 </p>
               </div>
             )}
 
-            {/* CHAPTERS & 100 DOORS SELECTION */}
+            {/* UNLIMITED PAGINATED LEVEL SELECT */}
             {screen === 'LEVEL_SELECT' && (
               <div className="relative z-10 flex h-full flex-col p-4">
                 <div className="flex items-center justify-between border-b border-white/10 pb-3">
                   <div>
                     <h2 className="text-base font-semibold text-[#f5ede0]" style={{ fontFamily: 'var(--font-display)' }}>
-                      5 Chapters · 100 Doors
+                      Select Door ({pageStart}–{pageEnd})
                     </h2>
-                    <p className="text-[11px] text-[#a8a093]">All 5 chapter showcase doors are handcrafted & playable</p>
+                    <p className="text-[11px] text-[#a8a093] tabular-nums">
+                      Unlocked through Door {String(highestUnlocked).padStart(3, '0')} / {TOTAL_LEVELS.toLocaleString()}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -396,113 +483,103 @@ export function GamePortrait({
                   </button>
                 </div>
 
-                {/* Chapter Tabs */}
-                <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-                  {CHAPTERS.map((ch) => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => {
-                        audioEngine.play('click');
-                        setActiveChapterId(ch.id);
-                      }}
-                      className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
-                        ch.id === activeChapterId
-                          ? 'bg-[#d4a259] text-[#130f0a]'
-                          : 'border border-white/10 bg-black/45 text-[#c8bfb0] hover:text-white'
-                      }`}
-                    >
-                      Ch {ch.id}
-                    </button>
-                  ))}
+                {/* Pagination Bar */}
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={clampedPage === 0}
+                    onClick={() => {
+                      audioEngine.play('click');
+                      setLevelPage((p) => Math.max(0, p - 1));
+                    }}
+                    className="flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-black/50 px-2.5 text-[11px] font-medium text-[#e4dccf] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" /> Prev 20
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.play('click');
+                      setLevelPage(Math.floor((highestUnlocked - 1) / PAGE_SIZE));
+                    }}
+                    className="h-8 cursor-pointer rounded-lg border border-[#d4a259]/45 bg-[#d4a259]/12 px-2.5 text-[10px] font-semibold text-[#f3d696]"
+                  >
+                    Latest ({highestUnlocked})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clampedPage >= totalPages - 1}
+                    onClick={() => {
+                      audioEngine.play('click');
+                      setLevelPage((p) => Math.min(totalPages - 1, p + 1));
+                    }}
+                    className="flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-black/50 px-2.5 text-[11px] font-medium text-[#e4dccf] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next 20 <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
 
-                {/* Selected Chapter Showcase Card */}
-                <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-0.5">
-                  {(() => {
-                    const d = PLAYABLE_DOORS.find((p) => p.chapterId === selectedChapter.id)!;
-                    const stars = save.level_stars[String(d.doorId)] ?? 0;
-                    const best = save.best_times[String(d.doorId)];
+                {/* Scrollable Level Cards */}
+                <div className="mt-3 flex-1 space-y-2 overflow-y-auto pr-0.5">
+                  {pageDoors.map((num) => {
+                    const isUnlocked = num <= highestUnlocked || isOwnerVerified;
+                    const stars = save.level_stars[String(num)] ?? 0;
+                    const best = save.best_times[String(num)];
+                    const tier = getDifficultyTier(num);
+                    const title = getLevelDisplayTitle(num);
                     return (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openDoor(d.doorId)}
-                          className="group relative w-full cursor-pointer overflow-hidden rounded-xl border border-[#d4a259]/45 bg-[#120f0d] text-left transition-transform hover:border-[#d4a259] active:scale-[0.99]"
-                        >
-                          <div className="relative h-36 w-full overflow-hidden">
-                            <img
-                              src={d.image}
-                              alt={d.title}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0c09] via-black/35 to-transparent" />
-                            <div className="absolute right-3 bottom-2 left-3 flex items-end justify-between">
-                              <div>
-                                <p className="text-[10px] font-medium tracking-wider text-[#e8bf72] uppercase">
-                                  Playable Showcase · Door {String(d.doorId).padStart(2, '0')}
-                                </p>
-                                <h3 className="text-base font-semibold text-[#f7f0e2]" style={{ fontFamily: 'var(--font-display)' }}>
-                                  {selectedChapter.name}: {d.title}
-                                </h3>
-                              </div>
-                              <ChevronRight className="h-5 w-5 text-[#e8bf72]" aria-hidden="true" />
-                            </div>
+                      <button
+                        key={num}
+                        type="button"
+                        disabled={!isUnlocked}
+                        onClick={() => openDoor(num)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                          isUnlocked
+                            ? 'cursor-pointer border-[#d4a259]/35 bg-[#120f0d]/88 hover:border-[#d4a259] active:scale-[0.99]'
+                            : 'cursor-not-allowed border-white/8 bg-black/40 opacity-55'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-bold tabular-nums ${
+                              isUnlocked
+                                ? 'border-[#d4a259]/45 bg-[#d4a259]/12 text-[#fae0a2]'
+                                : 'border-white/10 bg-white/[0.03] text-[#7c7468]'
+                            }`}
+                          >
+                            {isUnlocked ? String(num).padStart(2, '0') : <Lock className="h-3.5 w-3.5" />}
                           </div>
-                          <div className="p-3">
-                            <p className="text-xs leading-relaxed text-[#bdb4a5]">{d.subtitle}</p>
-                            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#9e9688] tabular-nums">
-                              <span>{d.puzzleType}</span>
-                              <span className="flex items-center gap-1 text-[#e8bf72]">
-                                {[1, 2, 3].map((n) => (
-                                  <Star
-                                    key={n}
-                                    className={`h-3 w-3 ${n <= stars ? 'fill-[#e6b45c] text-[#e6b45c]' : 'text-[#4c453a]'}`}
-                                  />
-                                ))}
-                                {best !== undefined && <span className="ml-1 text-[#c8bfb0]">{formatSeconds(best)}</span>}
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-[#f4ede2]">
+                              Door {String(num).padStart(2, '0')} · {title}
+                            </p>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                              <span className={`rounded border px-1.5 text-[9px] font-semibold ${getTierBadgeStyle(tier)}`}>
+                                {tier}
                               </span>
+                              {num <= 5 ? (
+                                <span className="text-[#b8aa92]">Handcrafted</span>
+                              ) : (
+                                <span className="text-[#9e9484]">Procedural</span>
+                              )}
+                              {best !== undefined && (
+                                <span className="text-[#c8bfb0] tabular-nums">· {formatSeconds(best)}</span>
+                              )}
                             </div>
                           </div>
-                        </button>
-
-                        {/* Honest roadmap grid for remaining 19 doors */}
-                        <div className="rounded-xl border border-white/10 bg-black/45 p-3">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-[#d8d0c2]">
-                              Doors {selectedChapter.range[0]}–{selectedChapter.range[1]} Roadmap
-                            </span>
-                            <span className="text-[#8f877a]">Stage 4 queue</span>
-                          </div>
-                          <div className="mt-2.5 grid grid-cols-5 gap-1.5">
-                            {Array.from({ length: 19 }, (_, idx) => {
-                              const num = selectedChapter.range[0] + idx + (selectedChapter.id === 1 ? 1 : 0);
-                              const labelNum = num > selectedChapter.range[1] ? selectedChapter.range[0] + idx : num;
-                              const isUnlockedByOwner = save.unlocked_level >= labelNum && labelNum > 5;
-                              return (
-                                <div
-                                  key={idx}
-                                  className={`flex h-9 items-center justify-center gap-0.5 rounded-md border font-mono text-[10px] tabular-nums ${
-                                    isUnlockedByOwner
-                                      ? 'border-[#e5be70]/45 bg-[#e5be70]/10 text-[#f3d696]'
-                                      : 'border-white/8 bg-white/[0.03] text-[#736c61]'
-                                  }`}
-                                  title={`Door ${labelNum}`}
-                                >
-                                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                                  <span>{labelNum}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          <p className="mt-2 text-[10px] leading-relaxed text-[#8f877a]">
-                            No fake duplicate rooms: doors above stay sealed until their unique art and puzzle logic are added.
-                          </p>
                         </div>
-                      </>
+
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {[1, 2, 3].map((n) => (
+                            <Star
+                              key={n}
+                              className={`h-3 w-3 ${n <= stars ? 'fill-[#e6b45c] text-[#e6b45c]' : 'text-[#423b32]'}`}
+                            />
+                          ))}
+                        </div>
+                      </button>
                     );
-                  })()}
+                  })}
                 </div>
               </div>
             )}
@@ -559,9 +636,8 @@ export function GamePortrait({
             {/* SETTINGS MODAL */}
             {settingsOpen && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
-                <div className="animate-card-enter w-full max-w-[310px] rounded-2xl border border-[#d4a259]/40 bg-[#121015] p-5 shadow-2xl">
+                <div className="animate-card-enter max-h-[92%] w-full max-w-[318px] overflow-y-auto rounded-2xl border border-[#d4a259]/40 bg-[#121015] p-5 shadow-2xl">
                   <div className="flex items-center justify-between gap-2">
-                    {/* Hidden 5-tap trigger on golden header title */}
                     <button
                       type="button"
                       onClick={handleSecretSettingsTap}
@@ -574,7 +650,6 @@ export function GamePortrait({
                     </button>
 
                     <div className="flex items-center gap-1">
-                      {/* Subtle golden Crown icon ONLY when authorized Owner email is signed in */}
                       {isOwnerEmailSignedIn && (
                         <button
                           type="button"
@@ -584,7 +659,7 @@ export function GamePortrait({
                             if (isOwnerVerified) {
                               onOpenOwnerDashboard();
                             } else {
-                              onTriggerOwnerVault(userEmail);
+                              onTriggerOwnerVault();
                             }
                           }}
                           aria-label="Open Owner Vault"
@@ -605,38 +680,56 @@ export function GamePortrait({
                     </div>
                   </div>
 
-                  <div className="mt-4 space-y-3.5 text-xs text-[#c8bfb0]">
-                    <label className="block">
-                      <span className="flex justify-between">
-                        <span>Music & Rain Ambience</span>
-                        <span className="tabular-nums">{Math.round(save.music_volume * 100)}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={save.music_volume}
-                        onChange={(e) => updateSave({ ...save, music_volume: Number(e.target.value) })}
-                        className="mt-1.5 w-full accent-[#d4a259]"
-                      />
-                    </label>
+                  <div className="mt-4 space-y-3 text-xs text-[#c8bfb0]">
+                    {/* Background Music (Custom Upload / Bundled ./bgm.mp3 / Built-in Fallback) */}
+                    <BgmControls
+                      variant="settings"
+                      onMusicVolumeChange={(volume) => patchSave({ music_volume: volume })}
+                      onBgmEnabledChange={(enabled) => patchSave({ bgm_enabled: enabled })}
+                      onNotify={showToast}
+                    />
 
-                    <label className="block">
-                      <span className="flex justify-between">
-                        <span>Sound Effects</span>
-                        <span className="tabular-nums">{Math.round(save.sfx_volume * 100)}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={save.sfx_volume}
-                        onChange={(e) => updateSave({ ...save, sfx_volume: Number(e.target.value) })}
-                        className="mt-1.5 w-full accent-[#d4a259]"
-                      />
-                    </label>
+                    {/* SFX Toggle + Volume */}
+                    <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 font-medium text-[#ede5d8]">
+                          <Volume2 className="h-3.5 w-3.5 text-[#d4a259]" aria-hidden="true" />
+                          Sound Effects
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.unlock();
+                            updateSave({ ...save, sfx_enabled: !save.sfx_enabled });
+                          }}
+                          className={`h-6 cursor-pointer rounded-md border px-2 text-[10px] font-semibold ${
+                            save.sfx_enabled
+                              ? 'border-[#d4a259]/55 bg-[#d4a259]/20 text-[#fae0a2]'
+                              : 'border-white/15 bg-black/50 text-[#8f8779]'
+                          }`}
+                        >
+                          {save.sfx_enabled ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                      <label className="mt-2 block">
+                        <span className="flex justify-between text-[10px] text-[#a89e8c]">
+                          <span>SFX Volume</span>
+                          <span className="tabular-nums">{Math.round(save.sfx_volume * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={save.sfx_volume}
+                          onChange={(e) => {
+                            audioEngine.unlock();
+                            updateSave({ ...save, sfx_volume: Number(e.target.value) });
+                          }}
+                          className="mt-1 w-full accent-[#d4a259]"
+                        />
+                      </label>
+                    </div>
 
                     <div>
                       <span className="block text-[#c8bfb0]">Difficulty</span>

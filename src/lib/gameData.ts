@@ -36,24 +36,32 @@ export interface AchievementDef {
 
 export interface SaveState {
   unlocked_level: number;
+  highestUnlockedLevel: number;
+  currentLevel: number;
   hints_remaining: number;
   level_stars: Record<string, number>;
   best_times: Record<string, number>;
   achievements: string[];
   music_volume: number;
   sfx_volume: number;
+  bgm_enabled: boolean;
+  sfx_enabled: boolean;
   difficulty: Difficulty;
   show_clue_glints: boolean;
 }
 
 export const DEFAULT_SAVE: SaveState = {
   unlocked_level: 1,
+  highestUnlockedLevel: 1,
+  currentLevel: 1,
   hints_remaining: 3,
   level_stars: {},
   best_times: {},
   achievements: [],
   music_volume: 0.72,
   sfx_volume: 0.92,
+  bgm_enabled: true,
+  sfx_enabled: true,
   difficulty: 'Normal',
   show_clue_glints: true,
 };

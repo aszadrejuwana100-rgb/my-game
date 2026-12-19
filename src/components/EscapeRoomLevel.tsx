@@ -389,7 +389,7 @@ export function EscapeRoomLevel({
   const dustColor =
     doorId === 2 ? '255, 224, 150' : doorId === 3 ? '186, 208, 240' : doorId === 4 ? '155, 232, 205' : doorId === 5 ? '210, 222, 255' : '244, 224, 184';
 
-  const nextDoorExists = doorId < PLAYABLE_DOORS.length;
+  const nextDoorExists = true;
 
   return (
     <div
@@ -1495,27 +1495,16 @@ export function EscapeRoomLevel({
               {meta.title} · {formatSeconds(elapsedSec)} · Hints: {hintsUsed}
             </p>
             <div className="mt-5 flex flex-col gap-2">
-              {nextDoorExists ? (
+              {nextDoorExists && (
                 <button
                   type="button"
                   onClick={() => {
                     audioEngine.play('click');
                     onSelectDoor(doorId + 1);
                   }}
-                  className="h-11 w-full cursor-pointer rounded-lg bg-[#d4a259] text-xs font-semibold text-[#130f0a] hover:bg-[#e1b46f]"
+                  className="gold-ripple-btn h-11 w-full cursor-pointer rounded-lg text-xs font-bold text-[#130f0a]"
                 >
                   Enter Next Door ({String(doorId + 1).padStart(2, '0')})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.play('click');
-                    onOpenLevelSelect();
-                  }}
-                  className="h-11 w-full cursor-pointer rounded-lg bg-[#d4a259] text-xs font-semibold text-[#130f0a]"
-                >
-                  View All 5 Chapters
                 </button>
               )}
               <button

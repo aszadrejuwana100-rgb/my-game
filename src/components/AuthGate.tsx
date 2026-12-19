@@ -7,7 +7,7 @@ const ICON_ASSET = '/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
 
 interface AuthGateProps {
   onAuthSuccess: (email: string) => void;
-  onTriggerOwnerVault: (prefillEmail?: string) => void;
+  onTriggerOwnerVault: () => void;
 }
 
 type AuthMode = 'SIGN_IN' | 'CREATE';
@@ -99,7 +99,7 @@ export function AuthGate({ onAuthSuccess, onTriggerOwnerVault }: AuthGateProps) 
       tapTimesRef.current = [];
       audioEngine.unlock();
       audioEngine.play('dialClick');
-      onTriggerOwnerVault(email.trim());
+      onTriggerOwnerVault();
     }
   };
 

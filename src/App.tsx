@@ -1,33 +1,57 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AuthGate } from './components/AuthGate';
 import { CinematicLoader } from './components/CinematicLoader';
 import { GamePortrait } from './components/GamePortrait';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { OwnerVaultModal } from './components/OwnerVaultModal';
+import { audioEngine } from './lib/audioEngine';
 import {
   getActiveSessionEmail,
   isAuthorizedOwnerEmail,
   loadUserProgress,
-  OWNER_EMAIL,
   setActiveSessionEmail,
 } from './lib/storage';
 
 type AppStage = 'LOADING' | 'AUTH' | 'GAME' | 'OWNER';
+
+const OWNER_QA_SLOT = '__owner_qa_sandbox__';
 
 export default function App() {
   const [stage, setStage] = useState<AppStage>('LOADING');
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
-  // Strict Owner Mode state (never auto-enabled on fresh launch)
+  // Strict in-memory Owner state (NEVER saved to localStorage, always wiped on close)
   const [ownerVerified, setOwnerVerified] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
-  const [vaultPrefill, setVaultPrefill] = useState('');
   const [unlimitedHints, setUnlimitedHints] = useState(false);
   const [instantSolveEnabled, setInstantSolveEnabled] = useState(false);
   const [playerPreview, setPlayerPreview] = useState(false);
   const [forcedDoorId, setForcedDoorId] = useState<number | null>(null);
   const [saveRefreshToken, setSaveRefreshToken] = useState(0);
+
+  // Hydrate custom/bundled BGM metadata & unlock AudioContext smoothly on first user gesture
+  useEffect(() => {
+    void audioEngine.initBgmFromStorage();
+    const unsubscribe = audioEngine.subscribeBgmStatus((status) => {
+      setMuted(status.muted);
+    });
+    const unlockOnce = () => {
+      audioEngine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('touchstart', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
 
   const handleLoaderComplete = useCallback((sessionEmail: string | null) => {
     if (sessionEmail) {
@@ -42,6 +66,7 @@ export default function App() {
   const handleAuthSuccess = (email: string) => {
     setUserEmail(email);
     setPlayerPreview(false);
+    setOwnerVerified(false);
     setStage('GAME');
   };
 
@@ -49,6 +74,7 @@ export default function App() {
     setActiveSessionEmail(null);
     setUserEmail(null);
     setOwnerVerified(false);
+    setVaultOpen(false);
     setUnlimitedHints(false);
     setInstantSolveEnabled(false);
     setPlayerPreview(false);
@@ -56,8 +82,7 @@ export default function App() {
     setStage('AUTH');
   };
 
-  const handleTriggerOwnerVault = (prefillEmail = '') => {
-    setVaultPrefill(prefillEmail);
+  const handleTriggerOwnerVault = () => {
     setVaultOpen(true);
   };
 
@@ -69,10 +94,13 @@ export default function App() {
   };
 
   const handleLockOwnerMode = () => {
+    // Full security reset on close: wipe Owner status & return to active player or login
     setOwnerVerified(false);
+    setVaultOpen(false);
     setUnlimitedHints(false);
     setInstantSolveEnabled(false);
     setPlayerPreview(false);
+    setForcedDoorId(null);
     const activeSession = getActiveSessionEmail();
     if (activeSession) {
       setUserEmail(activeSession);
@@ -83,7 +111,7 @@ export default function App() {
     }
   };
 
-  const currentUnlockedLevel = userEmail ? loadUserProgress(userEmail).unlocked_level : 1;
+  const currentUnlockedLevel = userEmail ? loadUserProgress(userEmail).highestUnlockedLevel : 1;
   const canViewOwnerDashboard = ownerVerified && stage === 'OWNER';
 
   return (
@@ -101,8 +129,8 @@ export default function App() {
         <GamePortrait
           userEmail={userEmail}
           muted={muted}
-          onToggleMute={() => setMuted((m) => !m)}
-          isOwnerVerified={ownerVerified && isAuthorizedOwnerEmail(userEmail)}
+          onToggleMute={() => audioEngine.setMuted(!audioEngine.getBgmStatus().muted)}
+          isOwnerVerified={ownerVerified}
           isPlayerPreview={playerPreview}
           unlimitedHints={ownerVerified && unlimitedHints}
           instantSolveEnabled={ownerVerified && instantSolveEnabled}
@@ -112,11 +140,11 @@ export default function App() {
           onLogout={handleLogout}
           onTriggerOwnerVault={handleTriggerOwnerVault}
           onOpenOwnerDashboard={() => {
-            if (ownerVerified && isAuthorizedOwnerEmail(userEmail)) {
+            if (ownerVerified && (userEmail === OWNER_QA_SLOT || isAuthorizedOwnerEmail(userEmail))) {
               setPlayerPreview(false);
               setStage('OWNER');
             } else {
-              handleTriggerOwnerVault(userEmail);
+              handleTriggerOwnerVault();
             }
           }}
           onExitPlayerPreview={() => {
@@ -138,7 +166,7 @@ export default function App() {
             onToggleInstantSolve={() => setInstantSolveEnabled((v) => !v)}
             onJumpToDoor={(doorNumber) => {
               if (!userEmail) {
-                setUserEmail(OWNER_EMAIL);
+                setUserEmail(OWNER_QA_SLOT);
               }
               setPlayerPreview(false);
               setForcedDoorId(doorNumber);
@@ -146,7 +174,7 @@ export default function App() {
             }}
             onStartPlayerPreview={() => {
               if (!userEmail) {
-                setUserEmail(OWNER_EMAIL);
+                setUserEmail(OWNER_QA_SLOT);
               }
               setPlayerPreview(true);
               setForcedDoorId(null);
@@ -160,7 +188,6 @@ export default function App() {
 
       {vaultOpen && (
         <OwnerVaultModal
-          prefillEmail={vaultPrefill}
           onVerified={handleOwnerVerified}
           onClose={() => setVaultOpen(false)}
         />

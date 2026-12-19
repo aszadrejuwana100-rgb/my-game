@@ -1,18 +1,22 @@
 /**
  * Strict per-email isolated local storage, one-account-per-email auth,
- * and SHA-256 hashed single-owner verification for 100-DOORS-ESCAPE.
+ * and strict 2-Lock SHA-256 Owner Vault verification for 100-DOORS-ESCAPE.
+ * Neither the authorized owner email nor secret password is ever stored
+ * in plain text or exposed in UI, placeholders, logs, or localStorage.
  */
 
 import { DEFAULT_SAVE, SaveState } from './gameData';
 
-export const OWNER_EMAIL = 'aszadrejuwana100@gmail.com';
-// SHA-256 hash of default owner secret key (never stored as plain text)
-const DEFAULT_OWNER_KEY_HASH = '8ec4eab8209ee5cf9fa27a8912b001062ff1eeebb8db75d526a283c2aa4aa22f';
+// SHA-256 of normalized Lock 1 owner email (never stored as plain text)
+const OWNER_EMAIL_HASH = 'd185706887f5dfaae24ce99c374b63279d65809d12f3ad787ee0a5101249cd4e';
+// SHA-256 of exact case-sensitive Lock 2 secret password (never stored as plain text)
+const OWNER_PASSWORD_HASH = '5624b8837f92cdf7b17463350a2a2e0662d544e30c64954e5fef98fea1c3cceb';
 
 const ACCOUNTS_KEY = 'doors_escape_accounts_v3';
 const SESSION_KEY = 'doors_escape_session_v3';
-const OWNER_KEY_HASH_STORAGE = 'doors_escape_owner_key_hash_v3';
 const PROGRESS_PREFIX = 'doors_escape_progress_';
+
+export const TOTAL_LEVELS = 1000;
 
 export interface StoredAccount {
   email: string;
@@ -34,10 +38,10 @@ export function progressKeyForEmail(email: string): string {
 }
 
 /**
- * Pure-JS SHA-256 fallback so hashing works identically in WebViews
- * where window.crypto.subtle is unavailable (e.g., non-secure origins).
+ * Pure-JS synchronous SHA-256 implementation so verification works identically
+ * inside Android WebViews and non-secure origins with zero plaintext secrets.
  */
-function sha256Fallback(message: string): string {
+function sha256Sync(message: string): string {
   const rightRotate = (value: number, amount: number) => (value >>> amount) | (value << (32 - amount));
   const utf8 = unescape(encodeURIComponent(message));
   const words: number[] = [];
@@ -97,10 +101,10 @@ export async function sha256Hex(input: string): Promise<string> {
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
     } catch {
-      return sha256Fallback(input);
+      return sha256Sync(input);
     }
   }
-  return sha256Fallback(input);
+  return sha256Sync(input);
 }
 
 export function loadAccounts(): Record<string, StoredAccount> {
@@ -149,12 +153,16 @@ export function setActiveSessionEmail(email: string | null): void {
 export function createFreshSave(): SaveState {
   return {
     unlocked_level: 1,
+    highestUnlockedLevel: 1,
+    currentLevel: 1,
     hints_remaining: 3,
     level_stars: {},
     best_times: {},
     achievements: [],
     music_volume: DEFAULT_SAVE.music_volume,
     sfx_volume: DEFAULT_SAVE.sfx_volume,
+    bgm_enabled: true,
+    sfx_enabled: true,
     difficulty: DEFAULT_SAVE.difficulty,
     show_clue_glints: true,
   };
@@ -170,9 +178,31 @@ export function loadUserProgress(email: string): SaveState {
       return fresh;
     }
     const parsed = JSON.parse(raw) as Partial<SaveState>;
+    const highest = Math.max(
+      1,
+      Math.min(
+        TOTAL_LEVELS,
+        Math.max(
+          typeof parsed.highestUnlockedLevel === 'number' ? parsed.highestUnlockedLevel : 1,
+          typeof parsed.unlocked_level === 'number' ? parsed.unlocked_level : 1,
+        ),
+      ),
+    );
+    const current = Math.max(
+      1,
+      Math.min(
+        highest,
+        typeof parsed.currentLevel === 'number' ? parsed.currentLevel : highest,
+      ),
+    );
     return {
       ...createFreshSave(),
       ...parsed,
+      unlocked_level: highest,
+      highestUnlockedLevel: highest,
+      currentLevel: current,
+      bgm_enabled: parsed.bgm_enabled !== false,
+      sfx_enabled: parsed.sfx_enabled !== false,
       level_stars: parsed.level_stars && typeof parsed.level_stars === 'object' ? parsed.level_stars : {},
       best_times: parsed.best_times && typeof parsed.best_times === 'object' ? parsed.best_times : {},
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
@@ -184,7 +214,17 @@ export function loadUserProgress(email: string): SaveState {
 
 export function saveUserProgress(email: string, save: SaveState): void {
   try {
-    localStorage.setItem(progressKeyForEmail(email), JSON.stringify(save));
+    const highest = Math.max(
+      1,
+      Math.min(TOTAL_LEVELS, Math.max(save.highestUnlockedLevel || 1, save.unlocked_level || 1)),
+    );
+    const normalized: SaveState = {
+      ...save,
+      unlocked_level: highest,
+      highestUnlockedLevel: highest,
+      currentLevel: Math.max(1, Math.min(highest, save.currentLevel || highest)),
+    };
+    localStorage.setItem(progressKeyForEmail(email), JSON.stringify(normalized));
   } catch {
     // ignore quota errors
   }
@@ -214,7 +254,6 @@ export async function registerPlayerAccount(
   const passwordHash = await sha256Hex(`${password}::${email}::100DOORS_V3`);
   accounts[email] = { email, passwordHash, createdAt: Date.now() };
   saveAccounts(accounts);
-  // Guarantee brand-new isolated save: Door 01, 0/15 stars, 0 badges, 3 hints
   saveUserProgress(email, createFreshSave());
   setActiveSessionEmail(email);
   return { ok: true, email };
@@ -241,49 +280,33 @@ export async function signInPlayerAccount(
   return { ok: true, email };
 }
 
+/**
+ * Checks whether a signed-in email matches the single hashed Owner email.
+ * Never stores or leaks the email address in plain text.
+ */
 export function isAuthorizedOwnerEmail(rawEmail: string): boolean {
-  return normalizeEmail(rawEmail) === OWNER_EMAIL;
+  if (!rawEmail) return false;
+  return sha256Sync(normalizeEmail(rawEmail)) === OWNER_EMAIL_HASH;
 }
 
-function getStoredOwnerKeyHash(): string {
-  try {
-    return localStorage.getItem(OWNER_KEY_HASH_STORAGE) || DEFAULT_OWNER_KEY_HASH;
-  } catch {
-    return DEFAULT_OWNER_KEY_HASH;
-  }
+/**
+ * Strict Lock 1 verification: trimmed, case-insensitive SHA-256 hash check.
+ */
+export async function verifyOwnerLock1Email(rawEmail: string): Promise<boolean> {
+  const normalized = normalizeEmail(rawEmail);
+  if (!normalized) return false;
+  const hash = await sha256Hex(normalized);
+  return hash === OWNER_EMAIL_HASH;
 }
 
-export async function verifyOwnerCredentials(
-  rawEmail: string,
-  rawKey: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const email = normalizeEmail(rawEmail);
-  if (email !== OWNER_EMAIL) {
-    return { ok: false, error: 'Access Denied: Unauthorized Email' };
-  }
-  const key = rawKey.trim();
-  if (!key) {
-    return { ok: false, error: 'Please enter the Secret Owner Key.' };
-  }
-  const candidateHash = await sha256Hex(key);
-  if (candidateHash !== getStoredOwnerKeyHash()) {
-    return { ok: false, error: 'Invalid Secret Owner Key.' };
-  }
-  return { ok: true };
-}
-
-export async function updateOwnerSecretKey(newKey: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const trimmed = newKey.trim();
-  if (trimmed.length < 6) {
-    return { ok: false, error: 'New Owner Key must be at least 6 characters.' };
-  }
-  const hash = await sha256Hex(trimmed);
-  try {
-    localStorage.setItem(OWNER_KEY_HASH_STORAGE, hash);
-    return { ok: true };
-  } catch {
-    return { ok: false, error: 'Could not save new key to local storage.' };
-  }
+/**
+ * Strict Lock 2 verification: exact case-sensitive SHA-256 hash check.
+ * No fallback key, no localStorage override, no bypass.
+ */
+export async function verifyOwnerLock2Password(rawPassword: string): Promise<boolean> {
+  if (!rawPassword) return false;
+  const hash = await sha256Hex(rawPassword);
+  return hash === OWNER_PASSWORD_HASH;
 }
 
 export interface AccountSummary {
@@ -305,7 +328,7 @@ export function listRegisteredAccountSummaries(): AccountSummary[] {
       return {
         email: acc.email,
         createdAt: acc.createdAt,
-        unlockedLevel: save.unlocked_level,
+        unlockedLevel: save.highestUnlockedLevel || save.unlocked_level,
         stars,
         badges: save.achievements.length,
         hints: save.hints_remaining,
