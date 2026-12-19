@@ -25,6 +25,9 @@ env:
   EXPORT_NAME: "Android"
   APK_PATH: "build/android/100-doors-escape.apk"
 
+permissions:
+  contents: write
+
 jobs:
   export-android:
     name: Export Debug APK
@@ -94,12 +97,34 @@ jobs:
         run: |
           godot --headless --verbose --export-debug "\${EXPORT_NAME}" "\${APK_PATH}"
 
+      - name: Verify APK exists
+        run: |
+          test -f "\${APK_PATH}"
+          ls -lh "\${APK_PATH}"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: 100-doors-escape-apk
           path: build/android/100-doors-escape.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        id: publish_release
+        continue-on-error: true
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          TAG="debug-apk-build-\${{ github.run_number }}-\${{ github.run_attempt }}"
+          gh release create "\${TAG}" "\${APK_PATH}" \\
+            --title "Debug APK Build #\${{ github.run_number }}" \\
+            --notes "Automated Godot 4.3 Android debug APK for 100-doors-escape." \\
+            --latest
+
+      - name: Report release publishing failure
+        if: steps.publish_release.outcome == 'failure'
+        run: |
+          echo "::warning::GitHub Release creation failed. The APK is still available as the '100-doors-escape-apk' Actions artifact. Check Settings > Actions > General > Workflow permissions (Read and write permissions)."
 `,
   },
   {
