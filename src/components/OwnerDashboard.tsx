@@ -84,7 +84,7 @@ export function OwnerDashboard({
             Door Jumper (1 – {TOTAL_LEVELS.toLocaleString()})
           </h2>
           <p className="mt-1 text-[11px] text-[#a79c89]">
-            Doors 001–005 open handcrafted rooms. Doors 006–1000 open verified procedural chambers across 5 difficulty tiers.
+            Doors 001–005 open handcrafted rooms. Doors 006–1000 open unique procedural chambers across 10 chapters, 9 mechanics & hybrid multi-stage locks.
           </p>
           <div className="mt-3 flex items-center gap-2">
             <input

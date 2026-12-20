@@ -3,7 +3,7 @@ import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, Sparkles } from 'lucide-
 import { audioEngine } from '../lib/audioEngine';
 import { registerPlayerAccount, signInPlayerAccount } from '../lib/storage';
 
-const ICON_ASSET = '/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
+const ICON_ASSET = './assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
 
 interface AuthGateProps {
   onAuthSuccess: (email: string) => void;

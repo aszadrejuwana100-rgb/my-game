@@ -24,10 +24,10 @@ import {
   SaveState,
 } from '../lib/gameData';
 import {
-  getDifficultyTier,
-  getLevelDisplayTitle,
-  getTierBadgeStyle,
-} from '../lib/proceduralLevels';
+  generateLevel,
+  getDifficultyBadgeStyle,
+  getMechanicLabel,
+} from '../engine/levelGenerator';
 import {
   createFreshSave,
   isAuthorizedOwnerEmail,
@@ -42,7 +42,7 @@ import { ProceduralChamberLevel } from './ProceduralChamberLevel';
 
 type ShellScreen = 'MENU' | 'LEVEL_SELECT' | 'ACHIEVEMENTS' | 'PLAYING';
 
-const ICON_ASSET = '/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
+const ICON_ASSET = './assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
 const PAGE_SIZE = 20;
 
 export interface GamePortraitProps {
@@ -525,8 +525,18 @@ export function GamePortrait({
                     const isUnlocked = num <= highestUnlocked || isOwnerVerified;
                     const stars = save.level_stars[String(num)] ?? 0;
                     const best = save.best_times[String(num)];
-                    const tier = getDifficultyTier(num);
-                    const title = getLevelDisplayTitle(num);
+                    const crafted = num <= PLAYABLE_DOORS.length ? PLAYABLE_DOORS[num - 1] : null;
+                    const gen = crafted ? null : generateLevel(num);
+                    const badgeLabel = crafted ? 'Handcrafted' : gen!.difficultyLabel;
+                    const badgeClass = crafted
+                      ? 'border-[#d4a259]/45 bg-[#d4a259]/12 text-[#f3d696]'
+                      : getDifficultyBadgeStyle(gen!.difficultyLabel);
+                    const title = crafted ? crafted.title : gen!.chapter.name;
+                    const subTag = crafted
+                      ? crafted.chapterName
+                      : gen!.stages.length > 1
+                        ? `Hybrid (${gen!.stages.length} Stages)`
+                        : getMechanicLabel(gen!.mechanic);
                     return (
                       <button
                         key={num}
@@ -554,16 +564,12 @@ export function GamePortrait({
                               Door {String(num).padStart(2, '0')} · {title}
                             </p>
                             <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
-                              <span className={`rounded border px-1.5 text-[9px] font-semibold ${getTierBadgeStyle(tier)}`}>
-                                {tier}
+                              <span className={`rounded border px-1.5 text-[9px] font-semibold ${badgeClass}`}>
+                                {badgeLabel}
                               </span>
-                              {num <= 5 ? (
-                                <span className="text-[#b8aa92]">Handcrafted</span>
-                              ) : (
-                                <span className="text-[#9e9484]">Procedural</span>
-                              )}
+                              <span className="truncate text-[#9e9484]">{subTag}</span>
                               {best !== undefined && (
-                                <span className="text-[#c8bfb0] tabular-nums">· {formatSeconds(best)}</span>
+                                <span className="shrink-0 text-[#c8bfb0] tabular-nums">· {formatSeconds(best)}</span>
                               )}
                             </div>
                           </div>

@@ -29,7 +29,7 @@ export interface BgmStatus {
 type BgmStatusListener = (status: BgmStatus) => void;
 
 const BUNDLED_BGM_URL = './bgm.mp3';
-const BUNDLED_BGM_LABEL = 'bgm.mp3 (Default)';
+const BUNDLED_BGM_LABEL = 'STRUCT (Slowed) · bgm.mp3';
 const PROCEDURAL_BGM_LABEL = 'Sanctuary Theme (Built-in)';
 const FADE_DURATION_MS = 700;
 

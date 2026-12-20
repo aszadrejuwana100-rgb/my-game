@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CRYPTEX_ART, MENU_ART, PLAYABLE_DOORS } from '../lib/gameData';
 import { getActiveSessionEmail } from '../lib/storage';
 
-const ICON_ASSET = '/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
+const ICON_ASSET = './assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
 
 const PRELOAD_IMAGES = [
   ICON_ASSET,

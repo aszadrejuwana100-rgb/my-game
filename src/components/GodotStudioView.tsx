@@ -56,7 +56,7 @@ export function GodotProjectView() {
         zip.file(file.path, file.content);
       }
       try {
-        const iconRes = await fetch('/assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg');
+        const iconRes = await fetch('./assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg');
         if (iconRes.ok) {
           const iconBlob = await iconRes.blob();
           zip.file('icon.jpg', iconBlob);
