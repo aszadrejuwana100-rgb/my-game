@@ -36,9 +36,9 @@ interface BundledTrack {
 }
 
 const BUNDLED_BGM_PLAYLIST: BundledTrack[] = [
-  { url: './bgm.mp3', label: 'STRUCT (Slowed)' },
-  { url: './assets/aistudio/LUZ_48k__59054cd3.mp3', label: 'LUZ' },
   { url: './assets/aistudio/Indila_-_Love_Story__Lyrics__128k__5d3fb19e.m4a', label: 'Indila - Love Story' },
+  { url: './assets/aistudio/LUZ_48k__59054cd3.mp3', label: 'LUZ' },
+  { url: './bgm.mp3', label: 'STRUCT (Slowed)' },
 ];
 
 const PROCEDURAL_BGM_LABEL = 'Sanctuary Theme (Built-in)';
@@ -125,6 +125,7 @@ class GameAudioEngine {
   private visibilityBound = false;
   private userUnlocked = false;
   private bgmPlaybackAllowed = false;
+  private bgmDelayTimerId: number | null = null;
   private isHidden = false;
 
   private musicVolume = 0.5;
@@ -333,7 +334,27 @@ class GameAudioEngine {
     this.advanceBundledTrack(-1, false);
   }
 
+  public cancelScheduledBgmStart(): void {
+    if (this.bgmDelayTimerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.bgmDelayTimerId);
+      this.bgmDelayTimerId = null;
+    }
+  }
+
+  public scheduleBgmStart(delayMs: number): void {
+    this.cancelScheduledBgmStart();
+    if (typeof window === 'undefined' || delayMs <= 0) {
+      this.setBgmPlaybackAllowed(true);
+      return;
+    }
+    this.bgmDelayTimerId = window.setTimeout(() => {
+      this.bgmDelayTimerId = null;
+      this.setBgmPlaybackAllowed(true);
+    }, delayMs);
+  }
+
   public setBgmPlaybackAllowed(allowed: boolean): void {
+    this.cancelScheduledBgmStart();
     this.bgmPlaybackAllowed = allowed;
     if (allowed) {
       this.unlock();

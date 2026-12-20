@@ -10,6 +10,7 @@ export interface ParticleRoseSurpriseProps {
 const ROSE_VIDEO_SRC = './assets/aistudio/lv_0_20261220190046_cc2e96e2.mp4';
 const VOICE_HINDI = 'असज़द ने आप लोगों को स्वागत किया अपना गेम में।';
 const VOICE_HINGLISH = 'Aszad ne aap logon ko swagat kiya apna game mein.';
+const POST_VOICE_BGM_DELAY_MS = 1000; // Wait exactly 1 second after voice-over finishes
 
 export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
   playerName = 'Player',
@@ -21,72 +22,88 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
   const [progress, setProgress] = useState(0);
   const [voiceActive, setVoiceActive] = useState(false);
   const exitingRef = useRef(false);
-  const bgmStartedRef = useRef(false);
+  const voiceDoneRef = useRef(false);
+  const bgmScheduledRef = useRef(false);
   const finishTimerRef = useRef<number | null>(null);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
 
-  const startBackgroundMusic = useCallback(() => {
-    if (bgmStartedRef.current) return;
-    bgmStartedRef.current = true;
+  const scheduleMusicAfterVoice = useCallback((delayMs: number = POST_VOICE_BGM_DELAY_MS) => {
+    if (bgmScheduledRef.current) return;
+    bgmScheduledRef.current = true;
+    voiceDoneRef.current = true;
     setVoiceActive(false);
-    audioEngine.setBgmPlaybackAllowed(true);
+    audioEngine.scheduleBgmStart(delayMs);
   }, []);
 
-  const handleContinue = useCallback(() => {
-    if (exitingRef.current) return;
-    exitingRef.current = true;
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+  const handleContinue = useCallback(
+    (userTapped = false) => {
+      if (exitingRef.current) return;
+      exitingRef.current = true;
+
+      if (userTapped) {
+        try {
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+          }
+        } catch {
+          // ignore speech cancellation errors
+        }
+        // Start BGM 1 second after stopping the voice-over
+        scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
+      } else if (!bgmScheduledRef.current) {
+        // Video ended before voice-over finished: let voice-over finish and wait 1s
+        // (unless no speech is supported — safetyTimer handles that)
       }
-    } catch {
-      // ignore speech cancellation errors
-    }
-    startBackgroundMusic();
-    setExiting(true);
-    finishTimerRef.current = window.setTimeout(() => {
-      onFinishRef.current();
-    }, 550);
-  }, [startBackgroundMusic]);
+
+      setExiting(true);
+      finishTimerRef.current = window.setTimeout(() => {
+        onFinishRef.current();
+      }, 550);
+    },
+    [scheduleMusicAfterVoice],
+  );
 
   useEffect(() => {
     return () => {
       if (finishTimerRef.current !== null) {
         clearTimeout(finishTimerRef.current);
       }
-      try {
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
-      } catch {
-        // ignore
-      }
+      // Do NOT cancel scheduled BGM timer here so the 1-second wait completes seamlessly
     };
   }, []);
 
-  // Keep background music paused during the welcome voice-over, then start it right after
+  // Keep background music strictly OFF until 1 second AFTER the welcome voice-over finishes
   useEffect(() => {
     audioEngine.setBgmPlaybackAllowed(false);
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      const fallbackTimer = globalThis.setTimeout(startBackgroundMusic, 1400);
+      const fallbackTimer = globalThis.setTimeout(
+        () => scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS),
+        2000,
+      );
       return () => globalThis.clearTimeout(fallbackTimer);
     }
 
     const synth = window.speechSynthesis;
     let spoke = false;
+    let activeUtterance: SpeechSynthesisUtterance | null = null;
     let cancelled = false;
 
+    // Generous safety fallback only if a WebView never fires utterance.onend
     const safetyTimer = window.setTimeout(() => {
-      if (!cancelled) startBackgroundMusic();
-    }, 5500);
+      if (!cancelled && !voiceDoneRef.current) {
+        scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
+      }
+    }, 10500);
 
     const speakGreeting = () => {
       if (spoke || cancelled || exitingRef.current) return;
       spoke = true;
       try {
+        // Cancel any stale prior speech BEFORE creating our new utterance listeners
         synth.cancel();
+
         const voices = synth.getVoices();
         const hindiVoice = voices.find((v) => v.lang.toLowerCase().startsWith('hi'));
         const indianEnglishVoice = voices.find((v) => v.lang.toLowerCase() === 'en-in');
@@ -94,6 +111,8 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
         const utterance = new SpeechSynthesisUtterance(
           hindiVoice ? VOICE_HINDI : VOICE_HINGLISH,
         );
+        activeUtterance = utterance;
+
         if (hindiVoice) {
           utterance.voice = hindiVoice;
           utterance.lang = hindiVoice.lang;
@@ -110,22 +129,40 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
         utterance.volume = 1.0;
 
         utterance.onstart = () => {
-          if (!cancelled) setVoiceActive(true);
+          if (activeUtterance !== utterance || cancelled) return;
+          setVoiceActive(true);
         };
         utterance.onend = () => {
+          if (activeUtterance !== utterance || cancelled) return;
           clearTimeout(safetyTimer);
-          if (!cancelled) startBackgroundMusic();
+          // Wait exactly 1 full second after voice-over finishes before starting BGM
+          scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
         };
-        utterance.onerror = () => {
+        utterance.onerror = (evt) => {
+          if (activeUtterance !== utterance || cancelled) return;
+          // Ignore 'canceled' / 'interrupted' events unless the user tapped away
+          if (evt.error === 'canceled' || evt.error === 'interrupted') {
+            return;
+          }
           clearTimeout(safetyTimer);
-          if (!cancelled) startBackgroundMusic();
+          scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
         };
 
         setVoiceActive(true);
-        synth.speak(utterance);
+        // Tiny 60ms delay after synth.cancel() avoids WebView dropping the new utterance
+        window.setTimeout(() => {
+          if (!cancelled && activeUtterance === utterance) {
+            try {
+              synth.speak(utterance);
+            } catch {
+              clearTimeout(safetyTimer);
+              scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
+            }
+          }
+        }, 60);
       } catch {
         clearTimeout(safetyTimer);
-        startBackgroundMusic();
+        scheduleMusicAfterVoice(POST_VOICE_BGM_DELAY_MS);
       }
     };
 
@@ -155,12 +192,12 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
       cancelled = true;
       clearTimeout(safetyTimer);
     };
-  }, [startBackgroundMusic]);
+  }, [scheduleMusicAfterVoice]);
 
   // Optional auto-continue timer (plus safety fallback if video stalls on WebView)
   useEffect(() => {
     const ms = autoContinueMs > 0 ? autoContinueMs : 11000;
-    const timer = window.setTimeout(handleContinue, ms);
+    const timer = window.setTimeout(() => handleContinue(false), ms);
     return () => clearTimeout(timer);
   }, [autoContinueMs, handleContinue]);
 
@@ -185,11 +222,11 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
 
   return (
     <div
-      onClick={handleContinue}
+      onClick={() => handleContinue(true)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') handleContinue();
+        if (e.key === 'Enter' || e.key === ' ') handleContinue(true);
       }}
       className={`fixed inset-0 z-[9999] flex cursor-pointer select-none flex-col items-center justify-center overflow-hidden bg-black transition-opacity duration-[550ms] ease-out ${
         exiting ? 'opacity-0' : 'opacity-100'
@@ -211,8 +248,8 @@ export const ParticleRoseSurprise: React.FC<ParticleRoseSurpriseProps> = ({
           playsInline
           preload="auto"
           onTimeUpdate={handleTimeUpdate}
-          onEnded={handleContinue}
-          onError={handleContinue}
+          onEnded={() => handleContinue(false)}
+          onError={() => handleContinue(false)}
           className="h-full max-h-[94dvh] w-full max-w-[540px] scale-[1.52] object-contain mix-blend-screen [clip-path:inset(30.6%_11%_30.6%_11%)] [mask-image:radial-gradient(ellipse_38%_19%_at_50%_50%,#000_76%,transparent_100%)] sm:scale-[1.38]"
         />
       </div>

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AdminGateGuard } from './components/AdminGateGuard';
 import { AuthGate } from './components/AuthGate';
 import { CinematicLoader } from './components/CinematicLoader';
 import { GamePortrait } from './components/GamePortrait';
@@ -7,7 +6,6 @@ import { OwnerDashboard } from './components/OwnerDashboard';
 import { OwnerVaultModal } from './components/OwnerVaultModal';
 import { ParticleRoseSurprise } from './components/ParticleRoseSurprise';
 import { audioEngine } from './lib/audioEngine';
-import { lockAdminGate } from './security/adminGate';
 import {
   getAdminLockoutState,
   isOwnerSessionActive,
@@ -42,7 +40,7 @@ export default function App() {
 
   // Owner Mode stored exclusively in sessionStorage (never localStorage)
   const [ownerVerified, setOwnerVerified] = useState<boolean>(() => isOwnerSessionActive());
-  const [vaultOpen, setVaultOpen] = useState(false);
+  const [isAdminOverlayOpen, setIsAdminOverlayOpen] = useState(false);
   const [unlimitedHints, setUnlimitedHints] = useState(false);
   const [instantSolveEnabled, setInstantSolveEnabled] = useState(false);
   const [playerPreview, setPlayerPreview] = useState(false);
@@ -99,7 +97,7 @@ export default function App() {
     setUserEmail(null);
     setOwnerSessionActive(false);
     setOwnerVerified(false);
-    setVaultOpen(false);
+    setIsAdminOverlayOpen(false);
     setUnlimitedHints(false);
     setInstantSolveEnabled(false);
     setPlayerPreview(false);
@@ -108,23 +106,26 @@ export default function App() {
   };
 
   const handleTriggerOwnerVault = () => {
-    setVaultOpen(true);
+    setIsAdminOverlayOpen(true);
+  };
+
+  const handleCloseAdminOverlay = () => {
+    setIsAdminOverlayOpen(false);
   };
 
   const handleOwnerVerified = () => {
     setOwnerSessionActive(true);
-    setVaultOpen(false);
+    setIsAdminOverlayOpen(false);
     setOwnerVerified(true);
     setPlayerPreview(false);
     setStage('OWNER');
   };
 
   const handleLockOwnerMode = () => {
-    // Full security reset on close: wipe sessionStorage Owner Mode, lock Pre-Login Gate & return to active player or login
-    lockAdminGate();
+    // Full security reset on close: wipe sessionStorage Owner Mode & return to active player or login
     setOwnerSessionActive(false);
     setOwnerVerified(false);
-    setVaultOpen(false);
+    setIsAdminOverlayOpen(false);
     setUnlimitedHints(false);
     setInstantSolveEnabled(false);
     setPlayerPreview(false);
@@ -158,7 +159,6 @@ export default function App() {
           playerName={formatPlayerDisplayName(userEmail)}
           autoContinueMs={0}
           onFinish={() => {
-            audioEngine.setBgmPlaybackAllowed(true);
             setStage('GAME');
           }}
         />
@@ -201,50 +201,43 @@ export default function App() {
       )}
 
       {canViewOwnerDashboard && (
-        <div className="h-full w-full overflow-hidden sm:aspect-[9/16] sm:h-[min(96dvh,860px)] sm:w-auto sm:max-w-[96vw] sm:rounded-[28px] sm:border sm:border-[#e5be70]/35 sm:shadow-[0_28px_80px_rgba(0,0,0,0.9)]">
-          <OwnerDashboard
-            currentUnlockedLevel={currentUnlockedLevel}
-            unlimitedHints={unlimitedHints}
-            instantSolveEnabled={instantSolveEnabled}
-            onToggleUnlimitedHints={() => setUnlimitedHints((v) => !v)}
-            onToggleInstantSolve={() => setInstantSolveEnabled((v) => !v)}
-            onJumpToDoor={(doorNumber) => {
-              if (!userEmail) {
-                setUserEmail(OWNER_QA_SLOT);
-              }
-              setPlayerPreview(false);
-              setForcedDoorId(doorNumber);
-              setStage('GAME');
-            }}
-            onStartPlayerPreview={() => {
-              if (!userEmail) {
-                setUserEmail(OWNER_QA_SLOT);
-              }
-              setPlayerPreview(true);
-              setForcedDoorId(null);
-              setStage('GAME');
-            }}
-            onRefreshActiveSave={() => setSaveRefreshToken((t) => t + 1)}
-            onLockExit={handleLockOwnerMode}
-          />
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 p-0 backdrop-blur-md sm:p-4">
+          <div className="h-full w-full overflow-hidden sm:aspect-[9/16] sm:h-[min(96dvh,860px)] sm:w-auto sm:max-w-[96vw] sm:rounded-[28px] sm:border sm:border-[#e5be70]/35 sm:shadow-[0_28px_80px_rgba(0,0,0,0.9)]">
+            <OwnerDashboard
+              currentUnlockedLevel={currentUnlockedLevel}
+              unlimitedHints={unlimitedHints}
+              instantSolveEnabled={instantSolveEnabled}
+              onToggleUnlimitedHints={() => setUnlimitedHints((v) => !v)}
+              onToggleInstantSolve={() => setInstantSolveEnabled((v) => !v)}
+              onJumpToDoor={(doorNumber) => {
+                if (!userEmail) {
+                  setUserEmail(OWNER_QA_SLOT);
+                }
+                setPlayerPreview(false);
+                setForcedDoorId(doorNumber);
+                setStage('GAME');
+              }}
+              onStartPlayerPreview={() => {
+                if (!userEmail) {
+                  setUserEmail(OWNER_QA_SLOT);
+                }
+                setPlayerPreview(true);
+                setForcedDoorId(null);
+                setStage('GAME');
+              }}
+              onRefreshActiveSave={() => setSaveRefreshToken((t) => t + 1)}
+              onLockExit={handleLockOwnerMode}
+            />
+          </div>
         </div>
       )}
 
-      {vaultOpen && (
-        <AdminGateGuard
-          onClose={() => {
-            lockAdminGate();
-            setVaultOpen(false);
-          }}
-        >
-          <OwnerVaultModal
-            onVerified={handleOwnerVerified}
-            onClose={() => {
-              lockAdminGate();
-              setVaultOpen(false);
-            }}
-          />
-        </AdminGateGuard>
+      {/* Root-Level Owner Admin Login Overlay (same Gmail & Password, always above Settings) */}
+      {isAdminOverlayOpen && (
+        <OwnerVaultModal
+          onVerified={handleOwnerVerified}
+          onClose={handleCloseAdminOverlay}
+        />
       )}
     </div>
   );

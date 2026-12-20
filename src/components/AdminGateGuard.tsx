@@ -197,7 +197,7 @@ export const AdminGateGuard: React.FC<AdminGateGuardProps> = ({ children, onClos
   const countdownText = formatGateCountdown(lockoutState.remainingMs);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-5 backdrop-blur-md">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/88 p-5 backdrop-blur-md">
       <div
         className={`relative w-full max-w-[352px] overflow-hidden rounded-2xl border border-[#e5be70]/50 bg-[#100c08] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.95)] ${
           shake ? 'animate-shake' : 'animate-card-3d'

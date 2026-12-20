@@ -219,21 +219,22 @@ export function GamePortrait({
     return true;
   };
 
-  const handleSecretSettingsTap = () => {
+  const handleSecretSettingsTap = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     const now = Date.now();
-    const recent = secretTapTimesRef.current.filter((t) => now - t <= 3000);
-    recent.push(now);
+    const prev = secretTapTimesRef.current;
+    // Reset tap count if more than 4 seconds elapsed since the previous tap
+    const recent =
+      prev.length > 0 && now - prev[prev.length - 1] > 4000
+        ? [now]
+        : [...prev.filter((t) => now - t <= 4000), now];
     secretTapTimesRef.current = recent;
     if (recent.length >= 7) {
       secretTapTimesRef.current = [];
       setSettingsOpen(false);
       audioEngine.unlock();
       audioEngine.play('dialClick');
-      if (isOwnerVerified) {
-        onOpenOwnerDashboard();
-      } else {
-        onTriggerOwnerVault();
-      }
+      onTriggerOwnerVault();
     }
   };
 
@@ -254,7 +255,6 @@ export function GamePortrait({
   const totalStars = Object.values(save.level_stars).reduce((acc, n) => acc + n, 0);
   const totalStarGoal = Math.max(15, highestUnlocked * 3);
   const completedCount = Object.keys(save.level_stars).length;
-  const isOwnerEmailSignedIn = !isPlayerPreview && isOwnerVerified;
 
   const openDoor = (doorId: number) => {
     const safeDoor = Math.max(1, Math.floor(doorId));
@@ -650,37 +650,23 @@ export function GamePortrait({
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
                 <div className="animate-card-enter max-h-[92%] w-full max-w-[318px] overflow-y-auto rounded-2xl border border-[#d4a259]/40 bg-[#121015] p-5 shadow-2xl">
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSecretSettingsTap}
-                      className="cursor-pointer text-left focus:outline-none"
-                    >
-                      <h2 className="text-base font-semibold text-[#f4ede2]" style={{ fontFamily: 'var(--font-display)' }}>
-                        Settings
+                    <div className="select-none text-left">
+                      <h2
+                        onClick={handleSecretSettingsTap}
+                        className="cursor-pointer select-none text-base font-semibold text-[#f4ede2] uppercase touch-manipulation"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        SETTINGS
                       </h2>
-                      <p className="text-[10px] tracking-[0.16em] text-[#d4a259] uppercase">100-DOORS-ESCAPE</p>
-                    </button>
+                      <p
+                        onClick={handleSecretSettingsTap}
+                        className="cursor-pointer select-none text-[10px] tracking-[0.16em] text-[#d4a259] uppercase touch-manipulation"
+                      >
+                        100-DOORS-ESCAPE
+                      </p>
+                    </div>
 
                     <div className="flex items-center gap-1">
-                      {isOwnerEmailSignedIn && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioEngine.play('click');
-                            setSettingsOpen(false);
-                            if (isOwnerVerified) {
-                              onOpenOwnerDashboard();
-                            } else {
-                              onTriggerOwnerVault();
-                            }
-                          }}
-                          aria-label="Open Owner Vault"
-                          title="Owner Vault"
-                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#e5be70]/45 bg-[#e5be70]/12 text-[#f2cb7f] hover:bg-[#e5be70]/25"
-                        >
-                          <Crown className="h-4 w-4" />
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => setSettingsOpen(false)}

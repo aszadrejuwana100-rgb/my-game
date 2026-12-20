@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Crown, Eye, KeyRound, Lock, RotateCcw, Trash2, Users, Zap } from 'lucide-react';
+import { Crown, Eye, KeyRound, Lock, RotateCcw, Trash2, Users, X, Zap } from 'lucide-react';
 import { audioEngine } from '../lib/audioEngine';
 import {
   AccountSummary,
@@ -57,17 +57,30 @@ export function OwnerDashboard({
             <p className="truncate text-[10px] text-[#cbb68c]">Email + Secret Key Verified Session</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            audioEngine.play('click');
-            onLockExit();
-          }}
-          className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-red-400/35 bg-red-950/35 px-3 text-[11px] font-medium text-red-200 hover:bg-red-950/60"
-        >
-          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Lock & Exit</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('click');
+              onLockExit();
+            }}
+            className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-red-400/35 bg-red-950/35 px-2.5 text-[11px] font-medium text-red-200 hover:bg-red-950/60"
+          >
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Lock & Exit</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('click');
+              onLockExit();
+            }}
+            aria-label="Close Admin Panel"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-black/45 text-[#cbb68c] hover:text-white"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable internal dashboard body */}
