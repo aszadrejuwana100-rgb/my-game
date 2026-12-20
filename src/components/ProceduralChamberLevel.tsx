@@ -19,6 +19,7 @@ import {
 } from '../engine/levelGenerator';
 import { audioEngine } from '../lib/audioEngine';
 import { Difficulty, formatSeconds } from '../lib/gameData';
+import { LevelCompleteJourney } from './LevelCompleteJourney';
 import { PuzzleStageView } from './stages/StageRenderers';
 
 interface ProceduralChamberLevelProps {
@@ -143,7 +144,7 @@ export function ProceduralChamberLevel({
   const [failedLockdown, setFailedLockdown] = useState<null | 'seals' | 'moves'>(null);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [hintStepIndex, setHintStepIndex] = useState(0);
-  const [activeHintBanner, setActiveHintBanner] = useState<string | null>(null);
+  const [activeHintBanner, setActiveHintBanner] = useState<{ step: number; total: number; text: string } | null>(null);
   const [adBusy, setAdBusy] = useState(false);
   const [paused, setPaused] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
@@ -281,9 +282,12 @@ export function ProceduralChamberLevel({
       const idx = Math.min(hintStepIndex, steps.length - 1);
       const text = steps[idx];
       setHintStepIndex((h) => Math.min(h + 1, steps.length - 1));
-      setActiveHintBanner(text);
+      setActiveHintBanner({ step: idx + 1, total: steps.length, text });
       setMessage(text);
-      window.setTimeout(() => setActiveHintBanner((curr) => (curr === text ? null : curr)), 6800);
+      window.setTimeout(
+        () => setActiveHintBanner((curr) => (curr && curr.text === text ? null : curr)),
+        7500,
+      );
     };
 
     if (unlimitedHints || (hintsRemaining > 0 && onConsumeHint())) {
@@ -491,8 +495,14 @@ export function ProceduralChamberLevel({
         {/* Hint & Status Banner */}
         <div className="mt-3 space-y-1.5">
           {activeHintBanner && (
-            <div className="rounded-xl border border-[#e5be70]/55 bg-[#16110a]/95 px-3 py-2 text-center text-[11px] font-medium text-[#fae0a2] shadow-lg">
-              {activeHintBanner}
+            <div
+              key={`${activeHintBanner.step}-${activeHintBanner.text}`}
+              className="animate-card-enter rounded-xl border border-[#e5be70]/55 bg-[#16110a]/95 px-3 py-2 text-center text-[11px] font-medium text-[#fae0a2] shadow-lg"
+            >
+              <span className="mr-1.5 inline-block rounded border border-[#e5be70]/45 bg-[#e5be70]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase">
+                Hint {activeHintBanner.step}/{activeHintBanner.total}
+              </span>
+              {activeHintBanner.text}
             </div>
           )}
           <div className="rounded-lg border border-white/10 bg-black/60 px-3 py-1.5 text-center text-[11px] leading-snug text-[#e9e0d0]">
@@ -591,8 +601,22 @@ export function ProceduralChamberLevel({
         </div>
       )}
 
-      {/* VICTORY MODAL */}
-      {unlocked && (
+      {/* CINEMATIC 3-PHASE JOURNEY (DOORS 006 - 999) */}
+      {unlocked && doorId < 1000 && (
+        <LevelCompleteJourney
+          completedLevel={doorId}
+          nextLevel={doorId + 1}
+          completionTimeSec={elapsedSec}
+          timeBonusTargetSec={levelData.timeBonusSeconds}
+          chapterName={levelData.chapter.name}
+          nextChapterName={generateLevel(doorId + 1).chapter.name}
+          accentColor={accent}
+          onJourneyComplete={() => onSelectDoor(doorId + 1)}
+        />
+      )}
+
+      {/* VICTORY MODAL (DOOR 1000 GRAND CHAMPION) */}
+      {unlocked && doorId >= 1000 && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/74 p-5 backdrop-blur-xs">
           <div className="animate-card-enter w-full max-w-[300px] rounded-2xl border border-[#e5be70]/55 bg-[#120f0b]/96 p-6 text-center shadow-2xl">
             <div className="flex justify-center gap-1.5">

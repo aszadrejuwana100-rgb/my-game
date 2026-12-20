@@ -835,6 +835,53 @@ class GameAudioEngine {
     }
   }
 
+  /**
+   * Plays cinematic level-complete cues through the shared SFX bus
+   * so volume, mute, and Android WebView AudioContext limits are always respected.
+   */
+  public playCinematicCue(type: 'chime' | 'unlock' | 'whoosh'): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+
+    if (type === 'chime') {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        this.tone(freq, freq, 0.65, 'triangle', 0.14, now + i * 0.08);
+      });
+    } else if (type === 'unlock') {
+      this.tone(140, 42, 0.95, 'sawtooth', 0.16, now);
+      this.noiseBurst(0.16, 620, 0.2, now + 0.06);
+    } else if (type === 'whoosh') {
+      const length = Math.max(1, Math.floor(this.ctx.sampleRate * 1.4));
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(220, now);
+      filter.frequency.exponentialRampToValueAtTime(1800, now + 0.85);
+      filter.frequency.exponentialRampToValueAtTime(300, now + 1.35);
+      filter.Q.value = 0.95;
+
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(0.008, now);
+      env.gain.linearRampToValueAtTime(0.22, now + 0.55);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 1.38);
+
+      noise.connect(filter);
+      filter.connect(env);
+      env.connect(this.sfxGain);
+      noise.start(now);
+      noise.stop(now + 1.4);
+    }
+  }
+
   private tone(
     startFreq: number,
     endFreq: number,

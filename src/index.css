@@ -207,6 +207,37 @@
   transform: translateX(300%) skewX(-20deg);
 }
 
+/* ==================== LEVEL COMPLETE 3D JOURNEY ==================== */
+@keyframes lcjPopIn {
+  0% { opacity: 0; transform: scale(0.65) translateY(24px); filter: blur(10px); }
+  70% { opacity: 1; transform: scale(1.06) translateY(-4px); filter: blur(0px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); filter: blur(0px); }
+}
+
+@keyframes lcjStarPop {
+  0% { opacity: 0; transform: scale(0) rotate(-40deg); }
+  75% { opacity: 1; transform: scale(1.25) rotate(8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes lcjDoorShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  60% { transform: translate(-3px, -1px); }
+  80% { transform: translate(3px, 1px); }
+}
+
+@keyframes lcjPulseGlow {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+.animate-lcj-pop { animation: lcjPopIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-lcj-star { animation: lcjStarPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-lcj-door-shake { animation: lcjDoorShake 0.32s ease-in-out; }
+.animate-lcj-pulse { animation: lcjPulseGlow 1.6s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-mist,
   .animate-godray,
@@ -224,7 +255,11 @@
   .animate-card-3d,
   .animate-seal-flash,
   .animate-keyhole-zoom,
-  .animate-tab-morph {
+  .animate-tab-morph,
+  .animate-lcj-pop,
+  .animate-lcj-star,
+  .animate-lcj-door-shake,
+  .animate-lcj-pulse {
     animation: none;
   }
 }

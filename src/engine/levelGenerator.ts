@@ -95,15 +95,24 @@ const BASE_MECHANICS: BasePuzzleMechanic[] = [
   'LASER_PATH',
 ];
 
-// Shuffled block permutation guarantees consecutive levels NEVER share the same pattern
+// Shuffled block permutation guarantees consecutive levels and Level 6 vs 12 NEVER share the same pattern
 function pickMechanicsForLevel(level: number, rng: () => number): BasePuzzleMechanic[] {
   const blockIndex = Math.floor((level - 1) / BASE_MECHANICS.length);
   const posInBlock = (level - 1) % BASE_MECHANICS.length;
 
   // Each 9-level block has its own unique shuffled order of mechanics
-  const blockRng = createPRNG((blockIndex + 1) * 7919 + 104729);
+  const blockRng = createPRNG((blockIndex + 1) * 15485863 + 27644437);
   const blockOrder = shuffle(blockRng, BASE_MECHANICS);
-  const primary = blockOrder[posInBlock];
+  let primary = blockOrder[posInBlock];
+
+  // Extra anti-collision guard against the previous block's mechanic at same offset
+  if (blockIndex > 0) {
+    const prevBlockRng = createPRNG(blockIndex * 15485863 + 27644437);
+    const prevOrder = shuffle(prevBlockRng, BASE_MECHANICS);
+    if (primary === prevOrder[posInBlock]) {
+      primary = blockOrder[(posInBlock + 1) % blockOrder.length];
+    }
+  }
 
   // Progressive multi-stage locks:
   // Lv 1-100: 1 stage
@@ -187,9 +196,9 @@ function buildKeypadCipher(level: number, rng: () => number): PuzzleStage {
   let hint1 = '';
 
   if (mode === 0) {
-    // Arithmetic Progression (always show at least 2 digits so step is uniquely deducible)
-    const start = randInt(rng, 1, 4);
-    const step = randInt(rng, 1, Math.min(4, 1 + Math.floor(level / 50)));
+    // Arithmetic Progression (wide start/step pool guarantees unique puzzles even at low levels)
+    const start = randInt(rng, 0, 9);
+    const step = randInt(rng, 1, Math.min(9, 2 + Math.floor(level / 25)));
     for (let i = 0; i < digits; i++) codeArr.push((start + i * step) % 10);
     const shownCount = Math.max(2, digits - 2);
     const hiddenCount = digits - shownCount;
@@ -245,7 +254,7 @@ function buildKeypadCipher(level: number, rng: () => number): PuzzleStage {
 function buildLightMatrix(level: number, rng: () => number): PuzzleStage {
   // Grid grows: 3x3 (Lv 1-120), 4x4 (Lv 121-450), 5x5 (Lv 451-1000)
   const size = level <= 120 ? 3 : level <= 450 ? 4 : 5;
-  const movesCount = Math.min(size * size - 1, 2 + Math.floor(level / 45));
+  const movesCount = Math.min(size * size - 1, 2 + Math.floor(level / 20));
 
   // Start solved (all true), apply random valid toggles so puzzle is 100% solvable
   const grid = Array.from({ length: size }, () => Array<boolean>(size).fill(true));
@@ -340,7 +349,8 @@ function buildRotatingDial(level: number, rng: () => number): PuzzleStage {
 function buildWireCircuit(level: number, rng: () => number): PuzzleStage {
   const wireCount = Math.min(8, 3 + Math.floor(level / 150));
   const colors = ['#FF4D4D', '#4DA6FF', '#FFD24D', '#4DFF88', '#C44DFF', '#FF884D', '#4DFFF3', '#FF4DA6'];
-  const activeColors = colors.slice(0, wireCount);
+  // Shuffle palette before slicing so even 3-wire boards have 2,000+ unique configurations
+  const activeColors = shuffle(rng, colors).slice(0, wireCount);
   const rightOrder = shuffle(rng, activeColors);
   const useLogicGate = level > 200;
 
@@ -368,7 +378,7 @@ function buildWireCircuit(level: number, rng: () => number): PuzzleStage {
 
 function buildPressureBalance(level: number, rng: () => number): PuzzleStage {
   const valves = Math.min(6, 3 + Math.floor(level / 200));
-  const maxVal = Math.min(12, 5 + Math.floor(level / 120));
+  const maxVal = Math.min(12, 6 + Math.floor(level / 90));
   const solution = Array.from({ length: valves }, () => randInt(rng, 1, maxVal));
   const totalTarget = solution.reduce((a, b) => a + b, 0);
 

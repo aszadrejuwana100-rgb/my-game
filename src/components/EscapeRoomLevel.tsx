@@ -13,9 +13,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { generateLevel } from '../engine/levelGenerator';
 import { audioEngine } from '../lib/audioEngine';
 import { CRYPTEX_ART, Difficulty, formatSeconds, PLAYABLE_DOORS, PlayableDoorMeta } from '../lib/gameData';
 import { GameItemId, ITEM_META, ItemIcon, PointerHandSvg } from './ItemIcons';
+import { LevelCompleteJourney } from './LevelCompleteJourney';
 
 interface HintStep {
   x: number;
@@ -1475,61 +1477,22 @@ export function EscapeRoomLevel({
         </div>
       )}
 
-      {/* VICTORY MODAL */}
-      {unlocked && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/68 p-5">
-          <div className="animate-card-enter w-full max-w-[300px] rounded-2xl border border-[#d4a259]/50 bg-[#120f0b]/96 p-6 text-center shadow-2xl">
-            <div className="flex justify-center gap-1.5">
-              {[1, 2, 3].map((n) => (
-                <Star
-                  key={n}
-                  className={`h-7 w-7 ${n <= earnedStars ? 'fill-[#e6b45c] text-[#e6b45c]' : 'text-[#4a4338]'}`}
-                  aria-hidden="true"
-                />
-              ))}
-            </div>
-            <h3 className="mt-3 text-xl font-semibold text-[#f7f0e2]" style={{ fontFamily: 'var(--font-display)' }}>
-              Door {String(doorId).padStart(2, '0')} Escaped
-            </h3>
-            <p className="mt-1 text-xs text-[#b8afa0] tabular-nums">
-              {meta.title} · {formatSeconds(elapsedSec)} · Hints: {hintsUsed}
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              {nextDoorExists && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.play('click');
-                    onSelectDoor(doorId + 1);
-                  }}
-                  className="gold-ripple-btn h-11 w-full cursor-pointer rounded-lg text-xs font-bold text-[#130f0a]"
-                >
-                  Enter Next Door ({String(doorId + 1).padStart(2, '0')})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.play('click');
-                  resetAllForDoor();
-                }}
-                className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 text-xs text-[#e4dccf] hover:bg-white/5"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Replay Door
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.play('click');
-                  onOpenMainMenu();
-                }}
-                className="h-9 w-full cursor-pointer text-xs text-[#a8a093] hover:text-white"
-              >
-                Main Menu
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* CINEMATIC 3-PHASE JOURNEY (DOORS 01 - 05 -> NEXT DOOR) */}
+      {unlocked && nextDoorExists && (
+        <LevelCompleteJourney
+          completedLevel={doorId}
+          nextLevel={doorId + 1}
+          completionTimeSec={elapsedSec}
+          timeBonusTargetSec={meta.parSeconds}
+          chapterName={meta.chapterName}
+          nextChapterName={
+            doorId + 1 <= PLAYABLE_DOORS.length
+              ? PLAYABLE_DOORS[doorId].chapterName
+              : generateLevel(doorId + 1).chapter.name
+          }
+          accentColor="#D4AF37"
+          onJourneyComplete={() => onSelectDoor(doorId + 1)}
+        />
       )}
     </div>
   );
