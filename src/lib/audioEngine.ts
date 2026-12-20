@@ -21,6 +21,8 @@ export type BgmSource = 'custom' | 'bundled' | 'procedural';
 export interface BgmStatus {
   source: BgmSource;
   trackName: string;
+  trackIndex: number;
+  trackCount: number;
   bgmEnabled: boolean;
   musicVolume: number;
   muted: boolean;
@@ -28,10 +30,19 @@ export interface BgmStatus {
 
 type BgmStatusListener = (status: BgmStatus) => void;
 
-const BUNDLED_BGM_URL = './bgm.mp3';
-const BUNDLED_BGM_LABEL = 'STRUCT (Slowed) · bgm.mp3';
+interface BundledTrack {
+  url: string;
+  label: string;
+}
+
+const BUNDLED_BGM_PLAYLIST: BundledTrack[] = [
+  { url: './bgm.mp3', label: 'STRUCT (Slowed)' },
+  { url: './assets/aistudio/LUZ_48k__59054cd3.mp3', label: 'LUZ' },
+  { url: './assets/aistudio/Indila_-_Love_Story__Lyrics__128k__5d3fb19e.m4a', label: 'Indila - Love Story' },
+];
+
 const PROCEDURAL_BGM_LABEL = 'Sanctuary Theme (Built-in)';
-const FADE_DURATION_MS = 700;
+const FADE_DURATION_MS = 900;
 
 export type SfxType =
   | 'click'
@@ -105,15 +116,18 @@ class GameAudioEngine {
   private customObjectUrl: string | null = null;
   private bgmSource: BgmSource = 'procedural';
   private trackName: string = PROCEDURAL_BGM_LABEL;
+  private bundledIndex = 0;
+  private availableBundledTracks: BundledTrack[] = [];
   private bgmInitPromise: Promise<void> | null = null;
   private bgmGeneration = 0;
   private fadeRafId: number | null = null;
   private listeners = new Set<BgmStatusListener>();
   private visibilityBound = false;
   private userUnlocked = false;
+  private bgmPlaybackAllowed = false;
   private isHidden = false;
 
-  private musicVolume = 0.72;
+  private musicVolume = 0.5;
   private sfxVolume = 0.92;
   private bgmEnabled = true;
   private sfxEnabled = true;
@@ -121,9 +135,12 @@ class GameAudioEngine {
   private startedAmbience = false;
 
   public getBgmStatus(): BgmStatus {
+    const isBundled = this.bgmSource === 'bundled';
     return {
       source: this.bgmSource,
       trackName: this.trackName,
+      trackIndex: isBundled ? this.bundledIndex : 0,
+      trackCount: isBundled ? Math.max(1, this.availableBundledTracks.length) : 1,
       bgmEnabled: this.bgmEnabled,
       musicVolume: this.musicVolume,
       muted: this.muted,
@@ -195,11 +212,14 @@ class GameAudioEngine {
         return;
       }
 
-      // Tier 2: Bundled project track (./bgm.mp3)
-      const hasBundled = await this.checkBundledBgmAvailable();
+      // Tier 2: Bundled 3-track sequential playlist
+      const tracks = await this.discoverBundledPlaylist();
       if (gen !== this.bgmGeneration) return;
-      if (hasBundled) {
-        this.mountAudioElement(BUNDLED_BGM_URL, 'bundled', BUNDLED_BGM_LABEL, false);
+      if (tracks.length > 0) {
+        this.availableBundledTracks = tracks;
+        this.bundledIndex = 0;
+        const first = tracks[0];
+        this.mountAudioElement(first.url, 'bundled', first.label, false);
         return;
       }
 
@@ -210,17 +230,27 @@ class GameAudioEngine {
     return this.bgmInitPromise;
   }
 
-  private async checkBundledBgmAvailable(): Promise<boolean> {
+  private async discoverBundledPlaylist(): Promise<BundledTrack[]> {
+    const checks = await Promise.all(
+      BUNDLED_BGM_PLAYLIST.map(async (track) => {
+        const ok = await this.checkAudioUrlAvailable(track.url);
+        return ok ? track : null;
+      }),
+    );
+    return checks.filter((t): t is BundledTrack => t !== null);
+  }
+
+  private async checkAudioUrlAvailable(url: string): Promise<boolean> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return false;
     try {
-      const response = await fetch(BUNDLED_BGM_URL, { method: 'HEAD', cache: 'no-cache' });
+      const response = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
       if (!response.ok) return false;
       const contentType = (response.headers.get('content-type') || '').toLowerCase();
       // Guard against SPA fallback returning index.html with HTTP 200
       if (contentType.includes('text/html')) return false;
       return true;
     } catch {
-      // On file:// Android WebView, HEAD may throw even when ./bgm.mp3 exists; let <audio> try cleanly
+      // On file:// Android WebView, HEAD may throw even when the asset exists; let <audio> try cleanly
       return true;
     }
   }
@@ -237,16 +267,34 @@ class GameAudioEngine {
     }
 
     const el = new Audio(url);
-    el.loop = true;
+    // Custom single track loops continuously; bundled playlist advances sequentially
+    el.loop = source === 'custom';
     el.preload = 'auto';
     el.volume = 0;
+
+    el.onended = () => {
+      if (this.bgmAudioEl !== el) return;
+      if (source === 'bundled') {
+        this.advanceBundledTrack(1, false);
+      }
+    };
 
     el.onerror = () => {
       // Ignore stale elements after replacement/disposal
       if (this.bgmAudioEl !== el) return;
       if (source === 'custom') {
-        // Corrupted custom track -> fall back to bundled ./bgm.mp3 or procedural
+        // Corrupted custom track -> fall back to bundled playlist or procedural
         void this.fallbackAfterCustomError();
+      } else if (this.availableBundledTracks.length > 1) {
+        // Remove broken track from current rotation and move to the next one
+        this.availableBundledTracks = this.availableBundledTracks.filter((t) => t.url !== url);
+        if (this.availableBundledTracks.length > 0) {
+          this.bundledIndex = this.bundledIndex % this.availableBundledTracks.length;
+          const next = this.availableBundledTracks[this.bundledIndex];
+          this.mountAudioElement(next.url, 'bundled', next.label, false);
+        } else {
+          this.activateProceduralFallback();
+        }
       } else {
         this.activateProceduralFallback();
       }
@@ -260,13 +308,53 @@ class GameAudioEngine {
     this.syncBgmElementPlayback(true);
   }
 
+  private advanceBundledTrack(delta: number, resetErrorList: boolean): void {
+    if (this.bgmSource !== 'bundled') return;
+    if (resetErrorList && this.availableBundledTracks.length === 0) return;
+    const total = this.availableBundledTracks.length;
+    if (total === 0) {
+      this.activateProceduralFallback();
+      return;
+    }
+    this.bundledIndex = (this.bundledIndex + delta + total) % total;
+    const next = this.availableBundledTracks[this.bundledIndex];
+    this.mountAudioElement(next.url, 'bundled', next.label, false);
+  }
+
+  public nextTrack(): void {
+    if (this.bgmSource !== 'bundled' || this.availableBundledTracks.length <= 1) return;
+    this.unlock();
+    this.advanceBundledTrack(1, false);
+  }
+
+  public prevTrack(): void {
+    if (this.bgmSource !== 'bundled' || this.availableBundledTracks.length <= 1) return;
+    this.unlock();
+    this.advanceBundledTrack(-1, false);
+  }
+
+  public setBgmPlaybackAllowed(allowed: boolean): void {
+    this.bgmPlaybackAllowed = allowed;
+    if (allowed) {
+      this.unlock();
+    }
+    this.applyVolumes(false);
+    this.syncBgmElementPlayback(true);
+  }
+
+  public isBgmPlaybackAllowed(): boolean {
+    return this.bgmPlaybackAllowed;
+  }
+
   private async fallbackAfterCustomError(): Promise<void> {
     const gen = ++this.bgmGeneration;
     this.destroyAudioElement();
-    const hasBundled = await this.checkBundledBgmAvailable();
+    const tracks = await this.discoverBundledPlaylist();
     if (gen !== this.bgmGeneration) return;
-    if (hasBundled) {
-      this.mountAudioElement(BUNDLED_BGM_URL, 'bundled', BUNDLED_BGM_LABEL, false);
+    if (tracks.length > 0) {
+      this.availableBundledTracks = tracks;
+      this.bundledIndex = 0;
+      this.mountAudioElement(tracks[0].url, 'bundled', tracks[0].label, false);
     } else {
       this.activateProceduralFallback();
     }
@@ -285,6 +373,7 @@ class GameAudioEngine {
     if (this.bgmAudioEl) {
       const old = this.bgmAudioEl;
       this.bgmAudioEl = null;
+      old.onended = null;
       old.onerror = null;
       old.pause();
       try {
@@ -308,8 +397,8 @@ class GameAudioEngine {
   }
 
   private getTargetElementVolume(): number {
-    if (this.muted || !this.bgmEnabled || this.bgmSource === 'procedural') return 0;
-    return Math.max(0, Math.min(1, this.musicVolume * 0.85));
+    if (this.muted || !this.bgmEnabled || !this.bgmPlaybackAllowed || this.bgmSource === 'procedural') return 0;
+    return Math.max(0, Math.min(1, this.musicVolume));
   }
 
   private fadeElementTo(el: HTMLAudioElement, targetVol: number, durationMs = FADE_DURATION_MS): void {
@@ -347,7 +436,7 @@ class GameAudioEngine {
     if (!el || this.bgmSource === 'procedural') return;
 
     const targetVol = this.getTargetElementVolume();
-    if (!this.userUnlocked || this.isHidden || targetVol <= 0) {
+    if (!this.userUnlocked || !this.bgmPlaybackAllowed || this.isHidden || targetVol <= 0) {
       this.cancelFade();
       if (!el.paused) {
         el.pause();
@@ -544,11 +633,13 @@ class GameAudioEngine {
     await clearCustomBgmStore();
     if (gen !== this.bgmGeneration) return this.bgmSource;
 
-    const hasBundled = await this.checkBundledBgmAvailable();
+    const tracks = await this.discoverBundledPlaylist();
     if (gen !== this.bgmGeneration) return this.bgmSource;
 
-    if (hasBundled) {
-      this.mountAudioElement(BUNDLED_BGM_URL, 'bundled', BUNDLED_BGM_LABEL, false);
+    if (tracks.length > 0) {
+      this.availableBundledTracks = tracks;
+      this.bundledIndex = 0;
+      this.mountAudioElement(tracks[0].url, 'bundled', tracks[0].label, false);
       return 'bundled';
     }
     this.activateProceduralFallback();
@@ -584,8 +675,8 @@ class GameAudioEngine {
     if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain || !this.proceduralBus) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.08);
-    this.musicGain.gain.setTargetAtTime(this.bgmEnabled ? this.musicVolume * 0.56 : 0, now, 0.14);
-    this.proceduralBus.gain.setTargetAtTime(this.isUsingProceduralBgm() ? 1 : 0, now, 0.25);
+    this.musicGain.gain.setTargetAtTime(this.bgmEnabled && this.bgmPlaybackAllowed ? this.musicVolume * 0.56 : 0, now, 0.14);
+    this.proceduralBus.gain.setTargetAtTime(this.isUsingProceduralBgm() && this.bgmPlaybackAllowed ? 1 : 0, now, 0.25);
     this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? this.sfxVolume * 0.74 : 0, now, 0.04);
   }
 

@@ -1,69 +1,87 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Crown, Eye, EyeOff, Lock, ShieldAlert, Unlock, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Crown, Eye, EyeOff, Lock, ShieldAlert, Unlock, X } from 'lucide-react';
 import { audioEngine } from '../lib/audioEngine';
-import { verifyOwnerLock1Email, verifyOwnerLock2Password } from '../lib/storage';
+import {
+  formatLockoutCountdown,
+  getAdminLockoutState,
+  LOCKOUT_STORAGE_KEY,
+  MAX_FAILED_ATTEMPTS,
+  verifyAdminCredentials,
+} from '../lib/ownerAccess';
 
 interface OwnerVaultModalProps {
   onVerified: () => void;
   onClose: () => void;
 }
 
-const MAX_FAILED_ATTEMPTS = 3;
-const LOCKOUT_SECONDS = 30;
-
 export function OwnerVaultModal({ onVerified, onClose }: OwnerVaultModalProps) {
-  // Always start 100% empty — never pre-fill or retain credentials
-  const [lock1Input, setLock1Input] = useState('');
-  const [lock2Input, setLock2Input] = useState('');
-  const [showLock1, setShowLock1] = useState(false);
-  const [showLock2, setShowLock2] = useState(false);
+  // Always start completely empty — never pre-fill or retain credentials
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [showEmail, setShowEmail] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const [lock1Unlocked, setLock1Unlocked] = useState(false);
-  const [lock2Unlocked, setLock2Unlocked] = useState(false);
-
+  const [unlocked, setUnlocked] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const verifyingRef = useRef(false);
   const [shake, setShake] = useState(false);
 
-  // Brute-force lockout state (in-memory only)
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [lockoutLeft, setLockoutLeft] = useState(0);
+  // Persistent 24-hour lockout hydrated directly from localStorage
+  const [lockoutState, setLockoutState] = useState(() => getAdminLockoutState());
 
-  const wipeAndReset = () => {
-    setLock1Input('');
-    setLock2Input('');
-    setShowLock1(false);
-    setShowLock2(false);
-    setLock1Unlocked(false);
-    setLock2Unlocked(false);
-    setError('');
+  const wipeFields = () => {
+    setAdminEmail('');
+    setAdminPassword('');
+    setShowEmail(false);
+    setShowPassword(false);
   };
 
-  // Wipe on unmount as well
+  // Wipe credentials on unmount
   useEffect(() => {
     return () => {
-      setLock1Input('');
-      setLock2Input('');
-      setLock1Unlocked(false);
-      setLock2Unlocked(false);
+      verifyingRef.current = false;
+      setAdminEmail('');
+      setAdminPassword('');
+      setUnlocked(false);
     };
   }, []);
 
-  // Countdown timer when brute-force locked
+  // Live 1-second countdown timer & automatic expiry reset
   useEffect(() => {
-    if (lockoutLeft <= 0) return;
-    const id = window.setInterval(() => {
-      setLockoutLeft((prev) => {
-        if (prev <= 1) {
-          setFailedAttempts(0);
-          setError('');
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [lockoutLeft]);
+    if (!lockoutState.isLocked) return;
+
+    const tick = () => {
+      const next = getAdminLockoutState();
+      setLockoutState(next);
+      if (!next.isLocked) {
+        setError('');
+      }
+    };
+
+    const id = window.setInterval(tick, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [lockoutState.isLocked]);
+
+  // Sync lockout state across browser tabs
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOCKOUT_STORAGE_KEY) {
+        setLockoutState(getAdminLockoutState());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const triggerShake = () => {
     setShake(false);
@@ -73,90 +91,93 @@ export function OwnerVaultModal({ onVerified, onClose }: OwnerVaultModalProps) {
     });
   };
 
-  const handleFailedAttempt = () => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (verifyingRef.current || verifying || unlocked) return;
+
+    const liveState = getAdminLockoutState();
+    setLockoutState(liveState);
+    if (liveState.isLocked) {
+      wipeFields();
+      return;
+    }
+
+    audioEngine.unlock();
+    verifyingRef.current = true;
+    setVerifying(true);
+    setError('');
+
+    let result;
+    try {
+      result = await verifyAdminCredentials(adminEmail, adminPassword);
+    } finally {
+      verifyingRef.current = false;
+      setVerifying(false);
+    }
+
+    setLockoutState(result.state);
+
+    if (result.ok) {
+      wipeFields();
+      audioEngine.play('achievement');
+      setUnlocked(true);
+      window.setTimeout(() => {
+        onVerified();
+      }, 500);
+      return;
+    }
+
     audioEngine.play('wrongBuzzer');
-    setError('Access Denied');
     triggerShake();
-    const nextAttempts = failedAttempts + 1;
-    setFailedAttempts(nextAttempts);
-    if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-      setLockoutLeft(LOCKOUT_SECONDS);
-    }
-  };
 
-  const handleVerifyLock1 = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || lockoutLeft > 0 || lock1Unlocked) return;
-    audioEngine.unlock();
-    setBusy(true);
-    setError('');
-
-    const ok = await verifyOwnerLock1Email(lock1Input);
-    // Immediately wipe input from memory regardless of outcome
-    setLock1Input('');
-    setShowLock1(false);
-    setBusy(false);
-
-    if (!ok) {
-      handleFailedAttempt();
+    if (result.reason === 'EMPTY') {
+      setError('Please enter both Admin Email and Admin Password.');
       return;
     }
 
-    audioEngine.play('mechanismRelease');
-    setLock1Unlocked(true);
-    setFailedAttempts(0);
-    setError('');
-  };
-
-  const handleVerifyLock2 = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || lockoutLeft > 0 || !lock1Unlocked || lock2Unlocked) return;
-    audioEngine.unlock();
-    setBusy(true);
-    setError('');
-
-    const ok = await verifyOwnerLock2Password(lock2Input);
-    // Immediately wipe input from memory regardless of outcome
-    setLock2Input('');
-    setShowLock2(false);
-    setBusy(false);
-
-    if (!ok) {
-      handleFailedAttempt();
+    if (result.state.isLocked) {
+      wipeFields();
+      setError('');
       return;
     }
 
-    audioEngine.play('achievement');
-    setLock2Unlocked(true);
-    window.setTimeout(() => {
-      wipeAndReset();
-      onVerified();
-    }, 520);
+    // Clear password after failed attempt; never disclose which field was wrong
+    setAdminPassword('');
+    setShowPassword(false);
+    const left = result.state.remainingAttempts;
+    setError(
+      `Invalid Admin Email or Password. ${left} ${left === 1 ? 'attempt' : 'attempts'} remaining before 24-hour lockout.`,
+    );
   };
 
   const handleClose = () => {
-    wipeAndReset();
+    if (verifyingRef.current) return;
+    wipeFields();
+    setError('');
     onClose();
   };
 
-  const isLockedOut = lockoutLeft > 0;
+  const isLocked = lockoutState.isLocked;
+  const countdownText = formatLockoutCountdown(lockoutState.remainingMs);
+  const attemptsUsed = lockoutState.failedAttempts;
+  const totalAllowed = MAX_FAILED_ATTEMPTS + 1;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/86 p-5 backdrop-blur-sm">
       <div
-        className={`relative w-full max-w-[348px] overflow-hidden rounded-2xl border border-[#e5be70]/50 bg-[#100c08] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.95)] ${
+        className={`relative w-full max-w-[356px] overflow-hidden rounded-2xl border border-[#e5be70]/50 bg-[#100c08] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.95)] ${
           shake ? 'animate-shake' : 'animate-card-3d'
         }`}
       >
         <div className="pointer-events-none absolute -top-12 left-1/2 h-32 w-56 -translate-x-1/2 rounded-full bg-[#e5be70]/18 blur-2xl" />
 
-        {lock2Unlocked && (
+        {unlocked && (
           <div className="animate-seal-flash pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#f6d587]/20">
             <span
               className="rounded-lg border border-[#f8df9c]/70 bg-black/88 px-4 py-2 text-xs font-semibold tracking-[0.2em] text-[#fae09e] uppercase"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              Vault Seal Unlocked
+              Admin Access Granted
             </span>
           </div>
         )}
@@ -173,153 +194,137 @@ export function OwnerVaultModal({ onVerified, onClose }: OwnerVaultModalProps) {
                   className="text-base font-semibold tracking-wide text-[#f7eedc]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  OWNER VAULT ACCESS
+                  OWNER VERIFICATION
                 </h2>
-                <p className="text-[11px] text-[#b4a487]">Strict 2-Lock sequential verification</p>
+                <p className="text-[11px] text-[#b4a487]">Salted SHA-256 verification</p>
               </div>
             </div>
             <button
               type="button"
               onClick={handleClose}
-              aria-label="Close Owner Vault"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#9e917a] hover:text-white"
+              disabled={verifying}
+              aria-label="Close Owner Verification"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#9e917a] hover:text-white disabled:opacity-40"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Brute-force Lockout Banner */}
-          {isLockedOut && (
-            <div className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-red-950/55 px-3 py-2.5 text-center text-xs font-semibold text-red-200 tabular-nums">
-              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Vault locked for {lockoutLeft}s due to failed attempts</span>
+          {/* Persistent 24-Hour Lockout Alert */}
+          {isLocked && (
+            <div
+              role="alert"
+              className="mt-4 flex flex-col items-center gap-2 rounded-xl border border-red-400/60 bg-red-950/65 px-3.5 py-3 text-center"
+            >
+              <ShieldAlert className="h-5 w-5 text-red-300" aria-hidden="true" />
+              <p className="text-xs leading-relaxed font-semibold text-red-100">
+                Admin Panel locked for 24 hours due to too many failed attempts. Try again in{' '}
+                <span className="font-mono text-red-200 tabular-nums">{countdownText}</span>.
+              </p>
             </div>
           )}
 
-          {/* LOCK 1: Hidden Email Verification */}
-          <form onSubmit={handleVerifyLock1} className="mt-5 rounded-xl border border-white/10 bg-black/35 p-3.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="vault-lock-1" className="text-[11px] font-semibold tracking-wide text-[#cbb68c]">
-                Lock 1: Authorized Email
-              </label>
-              {lock1Unlocked ? (
-                <span className="flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 uppercase">
+          {/* Dual Credential Verification Form */}
+          <form onSubmit={handleSubmit} className="mt-4 space-y-3 rounded-xl border border-white/10 bg-black/35 p-4">
+            {/* Attempt Counter Status */}
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-[10px]">
+              <span className="font-semibold tracking-wider text-[#cbb68c] uppercase">
+                Security Status
+              </span>
+              {isLocked ? (
+                <span className="flex items-center gap-1 rounded border border-red-400/50 bg-red-500/20 px-1.5 py-0.5 font-bold text-red-200 uppercase">
+                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                  Locked 24h
+                </span>
+              ) : unlocked ? (
+                <span className="flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-300 uppercase">
                   <Unlock className="h-2.5 w-2.5" aria-hidden="true" />
-                  Unlocked
+                  Verified
                 </span>
               ) : (
-                <span className="flex items-center gap-1 rounded border border-white/15 bg-black/50 px-1.5 py-0.5 text-[9px] font-semibold text-[#9e917a] uppercase">
-                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                  Locked
+                <span className="rounded border border-white/15 bg-black/50 px-1.5 py-0.5 font-mono text-[#b4a487] tabular-nums">
+                  {attemptsUsed}/{totalAllowed} Failed
                 </span>
               )}
             </div>
 
-            {lock1Unlocked ? (
-              <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-emerald-400/35 bg-emerald-950/35 px-3 py-2 text-xs font-medium text-emerald-200">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Lock 1 verified. Proceed to Lock 2.</span>
-              </div>
-            ) : (
-              <>
-                <div className="relative mt-2">
-                  <input
-                    id="vault-lock-1"
-                    type={showLock1 ? 'text' : 'password'}
-                    value={lock1Input}
-                    onChange={(e) => setLock1Input(e.target.value)}
-                    placeholder="Enter hidden owner email"
-                    autoComplete="new-password"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    disabled={isLockedOut || busy}
-                    className="h-10 w-full rounded-lg border border-white/15 bg-black/60 pr-10 pl-3 text-sm text-[#f7eedc] placeholder-[#726756] focus:border-[#e5be70] focus:outline-none disabled:opacity-50"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLock1((s) => !s)}
-                    aria-label={showLock1 ? 'Hide email input' : 'Show email input'}
-                    className="absolute inset-y-0 right-0.5 flex w-9 cursor-pointer items-center justify-center text-[#9e917a] hover:text-[#f0ca7b]"
-                  >
-                    {showLock1 ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
+            {/* Field 1: Admin Email */}
+            <div>
+              <label htmlFor="admin-vault-email" className="block text-[11px] font-semibold tracking-wide text-[#cbb68c]">
+                Admin Email
+              </label>
+              <div className="relative mt-1.5">
+                <input
+                  id="admin-vault-email"
+                  type={showEmail ? 'text' : 'password'}
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="Enter admin email"
+                  autoComplete="new-password"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  disabled={isLocked || verifying || unlocked}
+                  className="h-10 w-full rounded-lg border border-white/15 bg-black/60 pr-10 pl-3 text-sm text-[#f7eedc] placeholder-[#726756] focus:border-[#e5be70] focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                  required
+                />
                 <button
-                  type="submit"
-                  disabled={isLockedOut || busy}
-                  className="gold-ripple-btn mt-2.5 h-9 w-full cursor-pointer rounded-lg text-[11px] font-bold tracking-wider text-[#171109] uppercase disabled:opacity-50"
+                  type="button"
+                  disabled={isLocked || verifying || unlocked}
+                  onClick={() => setShowEmail((s) => !s)}
+                  aria-label={showEmail ? 'Hide admin email' : 'Show admin email'}
+                  className="absolute inset-y-0 right-0.5 flex w-9 cursor-pointer items-center justify-center text-[#9e917a] hover:text-[#f0ca7b] disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {busy ? 'Verifying...' : 'VERIFY LOCK 1'}
+                  {showEmail ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
-              </>
-            )}
-          </form>
+              </div>
+            </div>
 
-          {/* LOCK 2: Secret Password Verification */}
-          <form
-            onSubmit={handleVerifyLock2}
-            className={`mt-3 rounded-xl border p-3.5 transition-opacity ${
-              lock1Unlocked
-                ? 'border-[#e5be70]/35 bg-black/35 opacity-100'
-                : 'border-white/8 bg-black/25 opacity-55'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <label htmlFor="vault-lock-2" className="text-[11px] font-semibold tracking-wide text-[#cbb68c]">
-                Lock 2: Secret Password
+            {/* Field 2: Admin Password (Secret Key) */}
+            <div>
+              <label htmlFor="admin-vault-password" className="block text-[11px] font-semibold tracking-wide text-[#cbb68c]">
+                Admin Password (Secret Key)
               </label>
-              {lock2Unlocked ? (
-                <span className="flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 uppercase">
-                  <Unlock className="h-2.5 w-2.5" aria-hidden="true" />
-                  Unlocked
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 rounded border border-white/15 bg-black/50 px-1.5 py-0.5 text-[9px] font-semibold text-[#9e917a] uppercase">
-                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                  Locked
-                </span>
-              )}
+              <div className="relative mt-1.5">
+                <input
+                  id="admin-vault-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Enter admin password"
+                  autoComplete="new-password"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  disabled={isLocked || verifying || unlocked}
+                  className="h-10 w-full rounded-lg border border-white/15 bg-black/60 pr-10 pl-3 text-sm text-[#f7eedc] placeholder-[#726756] focus:border-[#e5be70] focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                  required
+                />
+                <button
+                  type="button"
+                  disabled={isLocked || verifying || unlocked}
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide admin password' : 'Show admin password'}
+                  className="absolute inset-y-0 right-0.5 flex w-9 cursor-pointer items-center justify-center text-[#9e917a] hover:text-[#f0ca7b] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
-            <div className="relative mt-2">
-              <input
-                id="vault-lock-2"
-                type={showLock2 ? 'text' : 'password'}
-                value={lock2Input}
-                onChange={(e) => setLock2Input(e.target.value)}
-                placeholder="Enter secret password"
-                autoComplete="new-password"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                disabled={!lock1Unlocked || isLockedOut || busy || lock2Unlocked}
-                className="h-10 w-full rounded-lg border border-white/15 bg-black/60 pr-10 pl-3 text-sm text-[#f7eedc] placeholder-[#726756] focus:border-[#e5be70] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                required
-              />
-              <button
-                type="button"
-                disabled={!lock1Unlocked}
-                onClick={() => setShowLock2((s) => !s)}
-                aria-label={showLock2 ? 'Hide password input' : 'Show password input'}
-                className="absolute inset-y-0 right-0.5 flex w-9 cursor-pointer items-center justify-center text-[#9e917a] hover:text-[#f0ca7b] disabled:opacity-40"
-              >
-                {showLock2 ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-
+            {/* Submit / Unlock Button */}
             <button
               type="submit"
-              disabled={!lock1Unlocked || isLockedOut || busy || lock2Unlocked}
-              className="gold-ripple-btn mt-2.5 flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold tracking-wider text-[#171109] uppercase disabled:cursor-not-allowed disabled:opacity-45"
+              disabled={isLocked || verifying || unlocked}
+              aria-busy={verifying}
+              className="gold-ripple-btn mt-1 flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold tracking-wider text-[#171109] uppercase disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{busy ? 'Verifying...' : 'VERIFY & UNLOCK ADMIN PANEL'}</span>
+              <span>{isLocked ? `LOCKED (${countdownText})` : verifying ? 'VERIFYING...' : 'UNLOCK ADMIN PANEL'}</span>
             </button>
           </form>
 
-          {error && !isLockedOut && (
+          {error && !isLocked && (
             <div
               role="alert"
               className="mt-3 rounded-lg border border-red-400/45 bg-red-950/50 px-3 py-2 text-center text-xs font-semibold text-red-200"
@@ -327,6 +332,10 @@ export function OwnerVaultModal({ onVerified, onClose }: OwnerVaultModalProps) {
               {error}
             </div>
           )}
+
+          <p className="mt-3 text-center text-[10px] leading-relaxed text-[#8d8271]">
+            More than {MAX_FAILED_ATTEMPTS} failed attempts locks this panel for 24 hours across app restarts and accounts.
+          </p>
         </div>
       </div>
     </div>

@@ -54,7 +54,7 @@ export function OwnerDashboard({
             <h1 className="truncate text-sm font-semibold tracking-wide text-[#f7eedc]" style={{ fontFamily: 'var(--font-display)' }}>
               Admin Control Panel
             </h1>
-            <p className="truncate text-[10px] text-[#cbb68c]">2-Lock Verified Session</p>
+            <p className="truncate text-[10px] text-[#cbb68c]">Email + Secret Key Verified Session</p>
           </div>
         </div>
         <button

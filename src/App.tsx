@@ -1,28 +1,47 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AdminGateGuard } from './components/AdminGateGuard';
 import { AuthGate } from './components/AuthGate';
 import { CinematicLoader } from './components/CinematicLoader';
 import { GamePortrait } from './components/GamePortrait';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { OwnerVaultModal } from './components/OwnerVaultModal';
+import { ParticleRoseSurprise } from './components/ParticleRoseSurprise';
 import { audioEngine } from './lib/audioEngine';
+import { lockAdminGate } from './security/adminGate';
+import {
+  getAdminLockoutState,
+  isOwnerSessionActive,
+  setOwnerSessionActive,
+} from './lib/ownerAccess';
 import {
   getActiveSessionEmail,
-  isAuthorizedOwnerEmail,
   loadUserProgress,
   setActiveSessionEmail,
 } from './lib/storage';
 
-type AppStage = 'LOADING' | 'AUTH' | 'GAME' | 'OWNER';
+type AppStage = 'LOADING' | 'AUTH' | 'SURPRISE' | 'GAME' | 'OWNER';
 
 const OWNER_QA_SLOT = '__owner_qa_sandbox__';
+
+function formatPlayerDisplayName(email: string | null): string {
+  if (!email || email === OWNER_QA_SLOT) return 'Player';
+  const localPart = email.split('@')[0] || 'Player';
+  const cleaned = localPart.replace(/[._-]+/g, ' ').trim();
+  if (!cleaned) return 'Player';
+  return cleaned
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
 
 export default function App() {
   const [stage, setStage] = useState<AppStage>('LOADING');
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
-  // Strict in-memory Owner state (NEVER saved to localStorage, always wiped on close)
-  const [ownerVerified, setOwnerVerified] = useState(false);
+  // Owner Mode stored exclusively in sessionStorage (never localStorage)
+  const [ownerVerified, setOwnerVerified] = useState<boolean>(() => isOwnerSessionActive());
   const [vaultOpen, setVaultOpen] = useState(false);
   const [unlimitedHints, setUnlimitedHints] = useState(false);
   const [instantSolveEnabled, setInstantSolveEnabled] = useState(false);
@@ -56,9 +75,11 @@ export default function App() {
   const handleLoaderComplete = useCallback((sessionEmail: string | null) => {
     if (sessionEmail) {
       setUserEmail(sessionEmail);
+      audioEngine.setBgmPlaybackAllowed(true);
       setStage('GAME');
     } else {
       setUserEmail(null);
+      audioEngine.setBgmPlaybackAllowed(false);
       setStage('AUTH');
     }
   }, []);
@@ -66,13 +87,17 @@ export default function App() {
   const handleAuthSuccess = (email: string) => {
     setUserEmail(email);
     setPlayerPreview(false);
+    setOwnerSessionActive(false);
     setOwnerVerified(false);
-    setStage('GAME');
+    audioEngine.setBgmPlaybackAllowed(false);
+    setStage('SURPRISE');
   };
 
   const handleLogout = () => {
+    audioEngine.setBgmPlaybackAllowed(false);
     setActiveSessionEmail(null);
     setUserEmail(null);
+    setOwnerSessionActive(false);
     setOwnerVerified(false);
     setVaultOpen(false);
     setUnlimitedHints(false);
@@ -87,6 +112,7 @@ export default function App() {
   };
 
   const handleOwnerVerified = () => {
+    setOwnerSessionActive(true);
     setVaultOpen(false);
     setOwnerVerified(true);
     setPlayerPreview(false);
@@ -94,7 +120,9 @@ export default function App() {
   };
 
   const handleLockOwnerMode = () => {
-    // Full security reset on close: wipe Owner status & return to active player or login
+    // Full security reset on close: wipe sessionStorage Owner Mode, lock Pre-Login Gate & return to active player or login
+    lockAdminGate();
+    setOwnerSessionActive(false);
     setOwnerVerified(false);
     setVaultOpen(false);
     setUnlimitedHints(false);
@@ -125,6 +153,17 @@ export default function App() {
         />
       )}
 
+      {stage === 'SURPRISE' && (
+        <ParticleRoseSurprise
+          playerName={formatPlayerDisplayName(userEmail)}
+          autoContinueMs={0}
+          onFinish={() => {
+            audioEngine.setBgmPlaybackAllowed(true);
+            setStage('GAME');
+          }}
+        />
+      )}
+
       {stage === 'GAME' && userEmail && (
         <GamePortrait
           userEmail={userEmail}
@@ -140,7 +179,7 @@ export default function App() {
           onLogout={handleLogout}
           onTriggerOwnerVault={handleTriggerOwnerVault}
           onOpenOwnerDashboard={() => {
-            if (ownerVerified && (userEmail === OWNER_QA_SLOT || isAuthorizedOwnerEmail(userEmail))) {
+            if (ownerVerified && !getAdminLockoutState().isLocked) {
               setPlayerPreview(false);
               setStage('OWNER');
             } else {
@@ -152,6 +191,11 @@ export default function App() {
             if (ownerVerified) {
               setStage('OWNER');
             }
+          }}
+          onAccountRestored={(restoredEmail) => {
+            setUserEmail(restoredEmail);
+            setPlayerPreview(false);
+            setSaveRefreshToken((t) => t + 1);
           }}
         />
       )}
@@ -187,10 +231,20 @@ export default function App() {
       )}
 
       {vaultOpen && (
-        <OwnerVaultModal
-          onVerified={handleOwnerVerified}
-          onClose={() => setVaultOpen(false)}
-        />
+        <AdminGateGuard
+          onClose={() => {
+            lockAdminGate();
+            setVaultOpen(false);
+          }}
+        >
+          <OwnerVaultModal
+            onVerified={handleOwnerVerified}
+            onClose={() => {
+              lockAdminGate();
+              setVaultOpen(false);
+            }}
+          />
+        </AdminGateGuard>
       )}
     </div>
   );

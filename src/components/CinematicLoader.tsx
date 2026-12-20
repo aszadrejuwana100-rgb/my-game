@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CRYPTEX_ART, MENU_ART, PLAYABLE_DOORS } from '../lib/gameData';
 import { getActiveSessionEmail } from '../lib/storage';
+import { initializeSecureVault } from '../security/secureVault';
 
 const ICON_ASSET = './assets/aistudio/100_doors_under_1mb_06fc9d6b.jpg';
 
@@ -126,10 +127,17 @@ export function CinematicLoader({ onComplete }: CinematicLoaderProps) {
       }
       advance('Verifying Player Seal...');
 
-      // Step 4: Verify stored offline session state
+      // Step 4: Initialize dual persistent vault (IndexedDB + localStorage) & verify signatures
+      const vaultReport = await initializeSecureVault();
+      advance(
+        vaultReport.restoredFromTamper
+          ? 'Integrity Verified · Restored Safe State...'
+          : vaultReport.restoredFromClearedLocal
+            ? 'Restoring Account From Permanent Vault...'
+            : 'Preparing Escape Doors...',
+      );
       const sessionEmail = getActiveSessionEmail();
       await new Promise((r) => window.setTimeout(r, 220));
-      advance('Preparing Escape Doors...');
 
       if (cancelled) return;
       await new Promise((r) => window.setTimeout(r, 240));

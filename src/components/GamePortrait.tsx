@@ -4,12 +4,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Crown,
+  Download,
   Lock,
   LogOut,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Star,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -30,12 +33,12 @@ import {
 } from '../engine/levelGenerator';
 import {
   createFreshSave,
-  isAuthorizedOwnerEmail,
   loadUserProgress,
   resetUserProgress,
   saveUserProgress,
   TOTAL_LEVELS,
 } from '../lib/storage';
+import { AccountBackupModal } from './AccountBackupModal';
 import { BgmControls } from './BgmControls';
 import { EscapeRoomLevel } from './EscapeRoomLevel';
 import { ProceduralChamberLevel } from './ProceduralChamberLevel';
@@ -60,6 +63,7 @@ export interface GamePortraitProps {
   onTriggerOwnerVault: () => void;
   onOpenOwnerDashboard: () => void;
   onExitPlayerPreview: () => void;
+  onAccountRestored?: (email: string) => void;
 }
 
 export function GamePortrait({
@@ -77,6 +81,7 @@ export function GamePortrait({
   onTriggerOwnerVault,
   onOpenOwnerDashboard,
   onExitPlayerPreview,
+  onAccountRestored,
 }: GamePortraitProps) {
   const [screen, setScreen] = useState<ShellScreen>('MENU');
   const [save, setSave] = useState<SaveState>(() =>
@@ -88,6 +93,7 @@ export function GamePortrait({
   const [levelPage, setLevelPage] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [backupModalMode, setBackupModalMode] = useState<'export' | 'restore' | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [menuBgFailed, setMenuBgFailed] = useState(false);
 
@@ -215,15 +221,15 @@ export function GamePortrait({
 
   const handleSecretSettingsTap = () => {
     const now = Date.now();
-    const recent = secretTapTimesRef.current.filter((t) => now - t <= 2400);
+    const recent = secretTapTimesRef.current.filter((t) => now - t <= 3000);
     recent.push(now);
     secretTapTimesRef.current = recent;
-    if (recent.length >= 5) {
+    if (recent.length >= 7) {
       secretTapTimesRef.current = [];
       setSettingsOpen(false);
       audioEngine.unlock();
       audioEngine.play('dialClick');
-      if (isOwnerVerified && isAuthorizedOwnerEmail(userEmail)) {
+      if (isOwnerVerified) {
         onOpenOwnerDashboard();
       } else {
         onTriggerOwnerVault();
@@ -248,7 +254,7 @@ export function GamePortrait({
   const totalStars = Object.values(save.level_stars).reduce((acc, n) => acc + n, 0);
   const totalStarGoal = Math.max(15, highestUnlocked * 3);
   const completedCount = Object.keys(save.level_stars).length;
-  const isOwnerEmailSignedIn = !isPlayerPreview && isAuthorizedOwnerEmail(userEmail);
+  const isOwnerEmailSignedIn = !isPlayerPreview && isOwnerVerified;
 
   const openDoor = (doorId: number) => {
     const safeDoor = Math.max(1, Math.floor(doorId));
@@ -770,6 +776,41 @@ export function GamePortrait({
                       />
                     </label>
 
+                    {/* Account Backup & Recovery */}
+                    <div className="rounded-xl border border-[#d4a259]/25 bg-black/35 p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e6be72]">
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Account Backup & Recovery</span>
+                      </div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#a8a093]">
+                        Save an encrypted code to restore your ID & progress if you switch phones.
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.play('click');
+                            setBackupModalMode('export');
+                          }}
+                          className="flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#d4a259]/35 bg-[#d4a259]/10 text-[10px] font-semibold text-[#f0ca7b] hover:bg-[#d4a259]/20"
+                        >
+                          <Download className="h-3 w-3" aria-hidden="true" />
+                          <span>Export Code</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.play('click');
+                            setBackupModalMode('restore');
+                          }}
+                          className="flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] text-[10px] font-semibold text-[#ede5d8] hover:border-[#d4a259]/50"
+                        >
+                          <Upload className="h-3 w-3" aria-hidden="true" />
+                          <span>Restore Account</span>
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"
@@ -804,6 +845,17 @@ export function GamePortrait({
                   >
                     Done
                   </button>
+
+                  <div className="mt-3 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={handleSecretSettingsTap}
+                      className="cursor-pointer select-none font-mono text-[10px] tracking-[0.16em] text-[#786e5f] transition-colors hover:text-[#c8bfb0] focus:outline-none"
+                      aria-label="App version"
+                    >
+                      v3.0.0
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -838,6 +890,24 @@ export function GamePortrait({
               </div>
             )}
           </div>
+        )}
+
+        {backupModalMode && (
+          <AccountBackupModal
+            initialMode={backupModalMode}
+            activeEmail={userEmail}
+            onRestored={(restoredEmail) => {
+              setBackupModalMode(null);
+              setSettingsOpen(false);
+              const restoredSave = loadUserProgress(restoredEmail);
+              setSave(restoredSave);
+              setActiveDoorId(restoredSave.currentLevel || 1);
+              setLevelPage(Math.floor(((restoredSave.highestUnlockedLevel || 1) - 1) / PAGE_SIZE));
+              onAccountRestored?.(restoredEmail);
+              showToast('Account & progress restored from encrypted backup.');
+            }}
+            onClose={() => setBackupModalMode(null)}
+          />
         )}
 
         {toastText && (

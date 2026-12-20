@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Music, RotateCcw, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Music, RotateCcw, SkipForward, Upload, Volume2, VolumeX } from 'lucide-react';
 import { audioEngine, BgmStatus } from '../lib/audioEngine';
 
 interface BgmControlsProps {
@@ -80,7 +80,7 @@ export function BgmControls({
       const restored = await audioEngine.resetToDefaultBgm();
       showFeedback(
         restored === 'bundled'
-          ? 'Restored default track (bgm.mp3).'
+          ? 'Restored default 3-track playlist.'
           : 'Restored built-in sanctuary music.',
       );
     } catch {
@@ -168,12 +168,27 @@ export function BgmControls({
         </button>
       </div>
 
-      {/* Now Playing Readout */}
+      {/* Now Playing Readout + Playlist Skip */}
       <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/40 px-2.5 py-2">
-        <p className="min-w-0 truncate text-[11px] text-[#e7dece]" title={status.trackName}>
-          <span className="text-[#9e9484]">Now Playing: </span>
+        <p className="min-w-0 flex-1 truncate text-[11px] text-[#e7dece]" title={status.trackName}>
+          <span className="text-[#9e9484]">
+            {status.source === 'bundled' && status.trackCount > 1
+              ? `Track ${status.trackIndex + 1}/${status.trackCount}: `
+              : 'Now Playing: '}
+          </span>
           <span className="font-medium text-[#f6e4bc]">{status.trackName}</span>
         </p>
+        {status.source === 'bundled' && status.trackCount > 1 && (
+          <button
+            type="button"
+            onClick={() => audioEngine.nextTrack()}
+            aria-label="Play next background song"
+            title="Next track"
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#d4a259]/35 bg-[#d4a259]/12 text-[#f0d08a] transition-colors hover:bg-[#d4a259]/25"
+          >
+            <SkipForward className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
         <span className="shrink-0 rounded border border-[#d4a259]/35 bg-[#d4a259]/12 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-[#f0d08a] uppercase">
           {SOURCE_LABELS[status.source]}
         </span>

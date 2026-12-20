@@ -495,11 +495,11 @@ signal auth_success(user_email: String, is_owner: bool)
 signal auth_failed(error_message: String)
 
 const USERS_DB_PATH: String = "user://accounts_vault.dat"
-const DB_SECRET: String = "100Doors_Vault_Enc_2026_Secure"
+const DB_SECRET: String = "" # Set via secure build configuration — never commit plaintext secrets
 
-# Replace with your real owner Gmail and private update key before final build
-const OWNER_GMAIL: String = "yourowneremail@gmail.com"
-const OWNER_UPDATE_KEY: String = "OWNER-100DOORS-MASTER-2026"
+# Configure hashed credentials via build-time environment before final release
+const OWNER_GMAIL: String = ""
+const OWNER_UPDATE_KEY: String = ""
 const CURRENT_GAME_VERSION: String = "1.0.0"
 
 var _accounts: Dictionary = {}

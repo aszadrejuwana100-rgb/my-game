@@ -58,7 +58,7 @@ export const DEFAULT_SAVE: SaveState = {
   level_stars: {},
   best_times: {},
   achievements: [],
-  music_volume: 0.72,
+  music_volume: 0.5,
   sfx_volume: 0.92,
   bgm_enabled: true,
   sfx_enabled: true,
